@@ -113,6 +113,27 @@ def reset_password(auth: Auth, request: Request) -> Response:
     return json_response(200, {})
 
 
+def change_password(auth: Auth, request: Request) -> Response:
+    """Replace the password of the session's user and keep only this session."""
+    session = require_session(auth, request)
+    payload = request.json()
+    auth.email_password.change_password(
+        user_id=session.user_id,
+        current_password=required_str(payload, "currentPassword"),
+        new_password=required_str(payload, "newPassword"),
+    )
+    auth.sessions.revoke_others(session.user_id, keep=session.id)
+    return json_response(200, {})
+
+
+def revoke_session(auth: Auth, request: Request) -> Response:
+    """Remove one session of the session's user."""
+    session = require_session(auth, request)
+    payload = request.json()
+    auth.sessions.revoke_by_id(session.user_id, required_str(payload, "sessionId"))
+    return json_response(200, {})
+
+
 def required_str(payload: Mapping[str, object], name: str) -> str:
     """Return a non-empty string field, or refuse the body."""
     value = payload.get(name)

@@ -371,3 +371,61 @@ def test_a_body_that_is_not_json_is_refused() -> None:
 
     assert response.status == 400
     assert body(response)["code"] == "INVALID_BODY"
+
+
+def test_change_password_switches_the_password_and_revokes_other_sessions() -> None:
+    runtime = make_runtime()
+    token = sign_up(runtime)
+    other = runtime.service.sign_in("ada@example.com", PASSWORD)
+
+    response = runtime.router.handle(
+        post(
+            "/change-password",
+            {"currentPassword": PASSWORD, "newPassword": NEW_PASSWORD},
+            cookie=token,
+        )
+    )
+
+    assert response.status == 200
+    assert runtime.router.handle(get("/get-session", cookie=token)).status == 200
+    assert runtime.router.handle(get("/get-session", cookie=other.token)).status == 401
+    signed_in = runtime.router.handle(
+        post("/sign-in/email", {"email": "ada@example.com", "password": NEW_PASSWORD})
+    )
+    assert signed_in.status == 200
+
+
+def test_change_password_requires_a_session() -> None:
+    runtime = make_runtime()
+
+    response = runtime.router.handle(
+        post("/change-password", {"currentPassword": PASSWORD, "newPassword": NEW_PASSWORD})
+    )
+
+    assert response.status == 401
+
+
+def test_revoke_session_removes_a_listed_session() -> None:
+    runtime = make_runtime()
+    token = sign_up(runtime)
+    other = runtime.service.sign_in("ada@example.com", PASSWORD)
+
+    response = runtime.router.handle(
+        post("/revoke-session", {"sessionId": other.session.id}, cookie=token)
+    )
+
+    assert response.status == 200
+    assert runtime.router.handle(get("/get-session", cookie=other.token)).status == 401
+
+
+def test_revoke_session_refuses_another_user_s_session() -> None:
+    runtime = make_runtime()
+    token = sign_up(runtime)
+    stranger = runtime.session_service.start("stranger")
+
+    response = runtime.router.handle(
+        post("/revoke-session", {"sessionId": stranger.session.id}, cookie=token)
+    )
+
+    assert response.status == 401
+    assert stranger.session.id in runtime.sessions.sessions

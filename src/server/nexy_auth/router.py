@@ -6,10 +6,12 @@ from collections.abc import Callable, Collection
 
 from nexy_auth.endpoints import (
     Auth,
+    change_password,
     get_session,
     list_sessions,
     request_password_reset,
     reset_password,
+    revoke_session,
     send_verification_email,
     sign_in,
     sign_out,
@@ -28,6 +30,23 @@ from nexy_auth.http import (
 Handler = Callable[[Auth, Request], Response]
 
 
+def _routes() -> dict[tuple[str, str], Handler]:
+    """The method and path of every endpoint, on better-auth's names."""
+    return {
+        ("POST", "/sign-up/email"): sign_up,
+        ("POST", "/sign-in/email"): sign_in,
+        ("POST", "/sign-out"): sign_out,
+        ("GET", "/get-session"): get_session,
+        ("GET", "/list-sessions"): list_sessions,
+        ("POST", "/send-verification-email"): send_verification_email,
+        ("GET", "/verify-email"): verify_email,
+        ("POST", "/request-password-reset"): request_password_reset,
+        ("POST", "/reset-password"): reset_password,
+        ("POST", "/change-password"): change_password,
+        ("POST", "/revoke-session"): revoke_session,
+    }
+
+
 class Router:
     """Serve the authentication endpoints for one service graph."""
 
@@ -40,17 +59,7 @@ class Router:
         self._auth = auth
         self._allowed_origins = allowed_origins
         self._max_body = max_body
-        self._routes: dict[tuple[str, str], Handler] = {
-            ("POST", "/sign-up/email"): sign_up,
-            ("POST", "/sign-in/email"): sign_in,
-            ("POST", "/sign-out"): sign_out,
-            ("GET", "/get-session"): get_session,
-            ("GET", "/list-sessions"): list_sessions,
-            ("POST", "/send-verification-email"): send_verification_email,
-            ("GET", "/verify-email"): verify_email,
-            ("POST", "/request-password-reset"): request_password_reset,
-            ("POST", "/reset-password"): reset_password,
-        }
+        self._routes = _routes()
 
     def handle(self, request: Request) -> Response:
         """Answer one request, turning a domain refusal into its response."""
