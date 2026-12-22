@@ -9,7 +9,14 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Protocol
 
-from nexy_auth.models import Credential, Session, User, VerificationPurpose, VerificationToken
+from nexy_auth.models import (
+    Credential,
+    OAuthAccount,
+    Session,
+    User,
+    VerificationPurpose,
+    VerificationToken,
+)
 
 
 class Clock(Protocol):
@@ -74,6 +81,14 @@ class VerificationTokenStore(Protocol):
     def remove(self, token_id: str) -> None: ...
 
     def remove_for_user(self, user_id: str, purpose: VerificationPurpose) -> None: ...
+
+
+class OAuthAccountStore(Protocol):
+    """Persistence for the identities a provider has confirmed."""
+
+    def find(self, provider: str, subject: str) -> OAuthAccount | None: ...
+
+    def add(self, account: OAuthAccount) -> None: ...
 
 
 class SessionStore(Protocol):

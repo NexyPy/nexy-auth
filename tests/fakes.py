@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 
 from nexy_auth.models import (
     Credential,
+    OAuthAccount,
     Session,
     User,
     VerificationPurpose,
@@ -129,6 +130,26 @@ class RecordingMailer:
 
     def send_password_reset(self, to: str, token: str) -> None:
         self.resets.append((to, token))
+
+
+class InMemoryOAuthAccountStore:
+    """An OAuth account store that keeps rows in a dictionary."""
+
+    def __init__(self) -> None:
+        self.accounts: dict[str, OAuthAccount] = {}
+
+    def find(self, provider: str, subject: str) -> OAuthAccount | None:
+        return next(
+            (
+                row
+                for row in self.accounts.values()
+                if row.provider == provider and row.subject == subject
+            ),
+            None,
+        )
+
+    def add(self, account: OAuthAccount) -> None:
+        self.accounts[account.id] = account
 
 
 def make_user(

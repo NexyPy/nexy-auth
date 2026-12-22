@@ -91,3 +91,14 @@ class VerificationToken:
     token_digest: str
     created_at: datetime
     expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class OAuthAccount:
+    """One provider identity linked to a user, like better-auth's account row."""
+
+    id: str
+    user_id: str
+    provider: str
+    subject: str
+    created_at: datetime
