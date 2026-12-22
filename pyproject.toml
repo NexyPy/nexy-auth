@@ -19,7 +19,9 @@ classifiers = [
     "Topic :: Internet :: WWW/HTTP :: Session",
     "Typing :: Typed",
 ]
-dependencies = []
+dependencies = [
+    "argon2-cffi>=25.1.0",
+]
 
 [project.urls]
 Homepage = "https://github.com/NexyPy/nexy-auth"
@@ -76,4 +78,5 @@ exclude_also = ["if TYPE_CHECKING:"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
 addopts = "--strict-markers --strict-config -ra"
