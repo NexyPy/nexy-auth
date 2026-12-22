@@ -79,6 +79,9 @@ class InMemorySessionStore:
             (row for row in self.sessions.values() if row.token_digest == token_digest), None
         )
 
+    def find_for_user(self, user_id: str) -> list[Session]:
+        return [row for row in self.sessions.values() if row.user_id == user_id]
+
     def update(self, session: Session) -> None:
         self.sessions[session.id] = session
 

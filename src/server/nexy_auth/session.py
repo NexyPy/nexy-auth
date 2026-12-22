@@ -119,6 +119,12 @@ class SessionService:
         """Remove every session of a user."""
         self._store.remove_for_user(user_id)
 
+    def list_active(self, user_id: str) -> list[Session]:
+        """Return the user's live sessions, most recently used first."""
+        now = self._clock.now()
+        sessions = [row for row in self._store.find_for_user(user_id) if now < row.expires_at]
+        return sorted(sessions, key=lambda row: row.last_used_at, reverse=True)
+
     def _issue(self, session: Session, token: str) -> IssuedSession:
         seconds = int(self._lifetime.total_seconds())
         cookie = SessionCookie(token=token, max_age_seconds=seconds, secure=self._secure_cookie)
