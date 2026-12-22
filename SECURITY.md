@@ -16,7 +16,10 @@ reproduce the issue and the impact. Do not open a public issue for an unfixed vu
 
 ## Accepted risks
 
-None today. An accepted risk is a finding that cannot be fixed, with a one-line justification next
+- Bandit `B105` on `VerificationPurpose.PASSWORD_RESET` (`models.py`): the value names the purpose
+  of a one-time token, it is not a password or a secret. It is rechecked when the enum changes.
+
+An accepted risk is a finding that cannot be fixed, with a one-line justification next
 to the code and an entry here. An entry expires when the dependency or the code changes.
 
 ## Dependency audit register

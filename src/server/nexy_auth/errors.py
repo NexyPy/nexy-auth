@@ -44,8 +44,24 @@ class InvalidSessionError(AuthError):
     code = "INVALID_TOKEN"
 
 
+class InvalidTokenError(AuthError):
+    code = "INVALID_TOKEN"
+
+
+class TokenExpiredError(AuthError):
+    code = "TOKEN_EXPIRED"
+
+
 class SessionExpiredError(AuthError):
     code = "SESSION_EXPIRED"
+
+
+class UserNotFoundError(AuthError):
+    code = "USER_NOT_FOUND"
+
+
+class EmailAlreadyVerifiedError(AuthError):
+    code = "EMAIL_ALREADY_VERIFIED"
 
 
 class RateLimitedError(AuthError):

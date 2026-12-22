@@ -11,10 +11,11 @@ from nexy_auth.errors import (
     InvalidCredentialsError,
     InvalidEmailError,
     LongPasswordError,
+    RateLimitedError,
     WeakPasswordError,
 )
 from nexy_auth.models import Credential, User
-from nexy_auth.ports import Clock, CredentialStore, PasswordHasher, UserStore
+from nexy_auth.ports import Clock, CredentialStore, PasswordHasher, RateLimiter, UserStore
 from nexy_auth.session import IssuedSession, SessionService
 
 MIN_PASSWORD_LENGTH = 8
@@ -61,12 +62,14 @@ class EmailPasswordService:
         sessions: SessionService,
         hasher: PasswordHasher,
         clock: Clock,
+        limiter: RateLimiter,
     ) -> None:
         self._users = users
         self._credentials = credentials
         self._sessions = sessions
         self._hasher = hasher
         self._clock = clock
+        self._limiter = limiter
         self._dummy_hash = hasher.hash(secrets.token_urlsafe(16))
 
     def sign_up(self, name: str, email: str, password: str) -> IssuedSession:
@@ -83,21 +86,32 @@ class EmailPasswordService:
         )
         return self._sessions.start(user.id)
 
-    def sign_in(self, email: str, password: str) -> IssuedSession:
-        """Check the password and open a session, with one generic refusal."""
-        user = self._users.find_by_email(normalize_email(email))
+    def sign_in(self, email: str, password: str, client_key: str | None = None) -> IssuedSession:
+        """Check the password and open a session, with one generic refusal.
+
+        The attempt is counted before any hashing. The rate limit key is the
+        client address when the transport knows it, and the email otherwise.
+        """
+        normalized = normalize_email(email)
+        if not self._limiter.allow(f"sign-in:{client_key or normalized}"):
+            raise RateLimitedError
+        user = self._users.find_by_email(normalized)
         if user is None:
             self._hasher.verify(password, self._dummy_hash)
             raise InvalidCredentialsError
+        credential = self._check_credential(user, password)
+        if self._hasher.needs_rehash(credential.password_hash):
+            self._credentials.update(replace(credential, password_hash=self._hasher.hash(password)))
+        return self._sessions.start(user.id)
+
+    def _check_credential(self, user: User, password: str) -> Credential:
         credential = self._credentials.find_by_user_id(user.id)
         if credential is None:
             self._hasher.verify(password, self._dummy_hash)
             raise InvalidCredentialsError
         if not self._hasher.verify(password, credential.password_hash):
             raise InvalidCredentialsError
-        if self._hasher.needs_rehash(credential.password_hash):
-            self._credentials.update(replace(credential, password_hash=self._hasher.hash(password)))
-        return self._sessions.start(user.id)
+        return credential
 
     def sign_out(self, token_value: str) -> None:
         """Revoke the session that carries the token."""
