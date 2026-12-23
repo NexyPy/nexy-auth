@@ -15,6 +15,7 @@ from nexy_auth.endpoints import (
     revoke_session,
     send_verification_email,
     sign_in,
+    sign_in_social,
     sign_out,
     sign_up,
     verify_email,
@@ -47,6 +48,7 @@ def _routes() -> dict[tuple[str, str], Handler]:
         ("POST", "/reset-password"): reset_password,
         ("POST", "/change-password"): change_password,
         ("POST", "/revoke-session"): revoke_session,
+        ("POST", "/sign-in/social"): sign_in_social,
     }
 
 

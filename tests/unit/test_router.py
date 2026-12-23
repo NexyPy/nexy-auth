@@ -4,11 +4,12 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from urllib.parse import parse_qs, urlparse
 
 from nexy_auth.email_password import EmailPasswordService
 from nexy_auth.endpoints import Auth
 from nexy_auth.http import DEFAULT_MAX_BODY_BYTES, Request, Response
-from nexy_auth.oauth import OAuthIdentity
+from nexy_auth.oauth import OAuthIdentity, code_challenge
 from nexy_auth.oauth_sign_in import OAuthSignIn
 from nexy_auth.oauth_state import OAuthStates
 from nexy_auth.password import Argon2idHasher
@@ -46,8 +47,8 @@ class StubProvider:
     def __init__(self) -> None:
         self.exchanges: list[tuple[str, str]] = []
 
-    def authorization_url(self, _state: str, _code_challenge: str) -> str:
-        return "https://provider.example/authorize"
+    def authorization_url(self, state: str, code_challenge: str) -> str:
+        return f"https://provider.example/authorize?state={state}&code_challenge={code_challenge}"
 
     def exchange_code(self, code: str, code_verifier: str) -> OAuthIdentity:
         self.exchanges.append((code, code_verifier))
@@ -66,6 +67,7 @@ class Runtime:
     service: EmailPasswordService
     session_service: SessionService
     oauth_states: OAuthStates
+    oauth_state_store: InMemoryOAuthStateStore
     provider: StubProvider
     users: InMemoryUserStore
     credentials: InMemoryCredentialStore
@@ -123,6 +125,7 @@ def make_runtime(limit: int = 100, max_body: int = DEFAULT_MAX_BODY_BYTES) -> Ru
         service=service,
         session_service=session_service,
         oauth_states=oauth_states,
+        oauth_state_store=oauth_state_store,
         provider=provider,
         users=users,
         credentials=credentials,
@@ -568,3 +571,57 @@ def test_route_matching_needs_the_method_the_segments_and_the_literals() -> None
     assert runtime.router.handle(post("/callback/github", {})).status == 404
     assert runtime.router.handle(get("/callback")).status == 404
     assert runtime.router.handle(get("/nope/github")).status == 404
+
+
+def verifier_of(response: Response) -> str:
+    header = response.header("set-cookie") or ""
+    return header.split(";")[0].split("=", 1)[1]
+
+
+def test_sign_in_social_answers_the_provider_url_and_sets_the_verifier() -> None:
+    runtime = make_runtime()
+
+    response = runtime.router.handle(post("/sign-in/social", {"provider": "github"}))
+
+    assert response.status == 200
+    query = parse_qs(urlparse(body(response)["url"]).query)
+    assert query["state"]
+    assert query["code_challenge"] == [code_challenge(verifier_of(response))]
+    assert "HttpOnly" in (response.header("set-cookie") or "")
+    assert len(runtime.oauth_state_store.states) == 1
+
+
+def test_sign_in_social_roundtrip_signs_in_at_the_callback() -> None:
+    runtime = make_runtime()
+    started = runtime.router.handle(post("/sign-in/social", {"provider": "github"}))
+    state = parse_qs(urlparse(body(started)["url"]).query)["state"][0]
+
+    response = runtime.router.handle(
+        get(
+            "/callback/github",
+            query={"code": "code-1", "state": state},
+            verifier=verifier_of(started),
+        )
+    )
+
+    assert response.status == 200
+    assert runtime.provider.exchanges == [("code-1", verifier_of(started))]
+
+
+def test_sign_in_social_refuses_an_unknown_provider_without_a_state() -> None:
+    runtime = make_runtime()
+
+    response = runtime.router.handle(post("/sign-in/social", {"provider": "unknown"}))
+
+    assert response.status == 404
+    assert body(response)["code"] == "PROVIDER_NOT_FOUND"
+    assert runtime.oauth_state_store.states == {}
+
+
+def test_sign_in_social_refuses_a_missing_provider() -> None:
+    runtime = make_runtime()
+
+    response = runtime.router.handle(post("/sign-in/social", {}))
+
+    assert response.status == 400
+    assert body(response)["code"] == "MISSING_FIELD"
