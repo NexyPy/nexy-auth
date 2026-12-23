@@ -6,6 +6,7 @@ application passes its own database, clock or mail sender at construction.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Protocol
 
@@ -100,6 +101,21 @@ class OAuthStateStore(Protocol):
     def find_by_digest(self, state_digest: str) -> OAuthState | None: ...
 
     def remove(self, state_id: str) -> None: ...
+
+
+class HttpTransport(Protocol):
+    """The HTTP calls a provider adapter makes, injected by the host application.
+
+    post_form sends form fields and returns the decoded JSON object.
+    get_json sends a GET and returns the decoded JSON value, which is an
+    object for a profile and a list for the GitHub emails.
+    """
+
+    def post_form(
+        self, url: str, fields: Mapping[str, str], headers: Mapping[str, str]
+    ) -> Mapping[str, object]: ...
+
+    def get_json(self, url: str, headers: Mapping[str, str]) -> object: ...
 
 
 class SessionStore(Protocol):
