@@ -40,12 +40,20 @@ contract, and a change to one is a breaking change.
 | POST | `/reset-password` | `{newPassword, token}` | `{}` | none | 400 `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`, `INVALID_TOKEN`, `TOKEN_EXPIRED` |
 | POST | `/change-password` | `{currentPassword, newPassword}` | `{}` | kept | 400 `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`, `MISSING_FIELD`; 401 `INVALID_TOKEN`, `INVALID_EMAIL_OR_PASSWORD` |
 | POST | `/revoke-session` | `{sessionId}` | `{}` | none | 401 `INVALID_TOKEN` |
+| GET | `/callback/{provider}` | query `{code, state}` and PKCE cookie | `{user, session}` | set, PKCE cleared | 400 `MISSING_FIELD`, `INVALID_TOKEN`, `TOKEN_EXPIRED`; 403 `EMAIL_NOT_VERIFIED`; 404 `PROVIDER_NOT_FOUND` |
 
 `/change-password` needs a session cookie. It keeps the session that asked and revokes
 every other session of the user. `/revoke-session` accepts only an id from
 `/list-sessions` of the same user: another user's id answers `401 INVALID_TOKEN` and removes
 nothing. better-auth revokes by token instead of id; this contract never exposes a token, so the
 id is the handle a client can use.
+
+The OAuth callback is a GET because the provider redirects the browser there, so the Origin
+check and the body limit do not apply to it. The `state` query value is verified against the
+stored digest and spent before the code is exchanged, which makes a replayed callback fail. The
+PKCE verifier travels in the `nexy_auth.code_verifier` cookie: `HttpOnly`, `SameSite=Lax`,
+cleared on the answer. Starting a flow, which sets that cookie and redirects to the provider's
+authorization URL, is a later slice.
 
 Every POST can also answer `403` for the origin, `413` for the body size and `400 INVALID_BODY`
 for a malformed body. An unknown route answers `404 NOT_FOUND`.
@@ -95,7 +103,8 @@ a browser client uses the cookie, and a body token would defeat `HttpOnly`.
 
 ## What is not covered yet
 
-- Second-factor challenge, OAuth callbacks and passwordless flows. Their interfaces are listed in
+- Starting an OAuth flow (setting the PKCE cookie and redirecting to the provider) and
+  second-factor challenge and passwordless flows. Their interfaces are listed in
   issues 3 and 4 and will extend this page.
 - CSRF tokens for clients that cannot send an Origin header.
 - Trusted proxy handling: the adapter sets the client address from the transport, never from a
