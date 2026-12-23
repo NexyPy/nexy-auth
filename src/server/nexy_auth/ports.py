@@ -12,6 +12,7 @@ from typing import Protocol
 from nexy_auth.models import (
     Credential,
     OAuthAccount,
+    OAuthState,
     Session,
     User,
     VerificationPurpose,
@@ -89,6 +90,16 @@ class OAuthAccountStore(Protocol):
     def find(self, provider: str, subject: str) -> OAuthAccount | None: ...
 
     def add(self, account: OAuthAccount) -> None: ...
+
+
+class OAuthStateStore(Protocol):
+    """Persistence for pending OAuth authorizations."""
+
+    def add(self, state: OAuthState) -> None: ...
+
+    def find_by_digest(self, state_digest: str) -> OAuthState | None: ...
+
+    def remove(self, state_id: str) -> None: ...
 
 
 class SessionStore(Protocol):
