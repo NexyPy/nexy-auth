@@ -8,6 +8,9 @@ from datetime import UTC, datetime, timedelta
 from nexy_auth.email_password import EmailPasswordService
 from nexy_auth.endpoints import Auth
 from nexy_auth.http import DEFAULT_MAX_BODY_BYTES, Request, Response
+from nexy_auth.oauth import OAuthIdentity
+from nexy_auth.oauth_sign_in import OAuthSignIn
+from nexy_auth.oauth_state import OAuthStates
 from nexy_auth.password import Argon2idHasher
 from nexy_auth.password_reset import PasswordResetService
 from nexy_auth.rate_limit import FixedWindowRateLimiter
@@ -19,6 +22,8 @@ from nexy_auth.verification import EmailVerificationService
 from fakes import (
     FakeClock,
     InMemoryCredentialStore,
+    InMemoryOAuthAccountStore,
+    InMemoryOAuthStateStore,
     InMemorySessionStore,
     InMemoryUserStore,
     InMemoryVerificationTokenStore,
@@ -33,14 +38,39 @@ HASHER = Argon2idHasher(memory_cost_kib=8192, time_cost=1)
 SIGN_UP = {"name": "Ada", "email": "ada@example.com", "password": PASSWORD}
 
 
+class StubProvider:
+    """A provider that records the code exchange."""
+
+    name = "github"
+
+    def __init__(self) -> None:
+        self.exchanges: list[tuple[str, str]] = []
+
+    def authorization_url(self, _state: str, _code_challenge: str) -> str:
+        return "https://provider.example/authorize"
+
+    def exchange_code(self, code: str, code_verifier: str) -> OAuthIdentity:
+        self.exchanges.append((code, code_verifier))
+        return OAuthIdentity(
+            provider=self.name,
+            subject="subject-1",
+            email="ada@example.com",
+            email_verified=True,
+            name="Ada",
+        )
+
+
 @dataclass
 class Runtime:
     router: Router
     service: EmailPasswordService
     session_service: SessionService
+    oauth_states: OAuthStates
+    provider: StubProvider
     users: InMemoryUserStore
     credentials: InMemoryCredentialStore
     sessions: InMemorySessionStore
+    oauth_accounts: InMemoryOAuthAccountStore
     tokens: InMemoryVerificationTokenStore
     mailer: RecordingMailer
 
@@ -62,6 +92,10 @@ def make_runtime(limit: int = 100, max_body: int = DEFAULT_MAX_BODY_BYTES) -> Ru
     token_store = InMemoryVerificationTokenStore()
     tokens = OneTimeTokens(store=token_store, clock=clock, lifetime=timedelta(hours=1))
     mailer = RecordingMailer()
+    oauth_state_store = InMemoryOAuthStateStore()
+    oauth_states = OAuthStates(store=oauth_state_store, clock=clock)
+    oauth_accounts = InMemoryOAuthAccountStore()
+    provider = StubProvider()
     auth = Auth(
         users=users,
         email_password=service,
@@ -77,15 +111,23 @@ def make_runtime(limit: int = 100, max_body: int = DEFAULT_MAX_BODY_BYTES) -> Ru
             mailer=mailer,
             hasher=HASHER,
         ),
+        providers={provider.name: provider},
+        oauth_states=oauth_states,
+        oauth_sign_in=OAuthSignIn(
+            users=users, accounts=oauth_accounts, sessions=session_service, clock=clock
+        ),
     )
     router = Router(auth=auth, allowed_origins={ORIGIN}, max_body=max_body)
     return Runtime(
         router=router,
         service=service,
         session_service=session_service,
+        oauth_states=oauth_states,
+        provider=provider,
         users=users,
         credentials=credentials,
         sessions=session_store,
+        oauth_accounts=oauth_accounts,
         tokens=token_store,
         mailer=mailer,
     )
@@ -111,10 +153,14 @@ def get(
     path: str,
     cookie: str | None = None,
     query: Mapping[str, str] | None = None,
+    verifier: str | None = None,
 ) -> Request:
-    headers: dict[str, str] = {}
+    pairs = []
     if cookie is not None:
-        headers["Cookie"] = f"{COOKIE_NAME}={cookie}"
+        pairs.append(f"{COOKIE_NAME}={cookie}")
+    if verifier is not None:
+        pairs.append(f"nexy_auth.code_verifier={verifier}")
+    headers = {"Cookie": "; ".join(pairs)} if pairs else {}
     return Request(method="GET", path=path, headers=headers, query=query or {})
 
 
@@ -429,3 +475,96 @@ def test_revoke_session_refuses_another_user_s_session() -> None:
 
     assert response.status == 401
     assert stranger.session.id in runtime.sessions.sessions
+
+
+def test_oauth_callback_signs_in_after_checking_the_state() -> None:
+    runtime = make_runtime()
+    state = runtime.oauth_states.issue("github")
+
+    response = runtime.router.handle(
+        get(
+            "/callback/github",
+            query={"code": "code-1", "state": state},
+            verifier="verifier-1",
+        )
+    )
+
+    assert response.status == 200
+    assert cookie_of(response)
+    assert runtime.provider.exchanges == [("code-1", "verifier-1")]
+    assert len(runtime.oauth_accounts.accounts) == 1
+    assert any("nexy_auth.code_verifier=; " in value for _, value in response.headers)
+
+
+def test_oauth_callback_refuses_an_unknown_provider() -> None:
+    runtime = make_runtime()
+
+    response = runtime.router.handle(get("/callback/unknown"))
+
+    assert response.status == 404
+    assert body(response)["code"] == "PROVIDER_NOT_FOUND"
+
+
+def test_oauth_callback_refuses_a_missing_code() -> None:
+    runtime = make_runtime()
+    state = runtime.oauth_states.issue("github")
+
+    response = runtime.router.handle(
+        get("/callback/github", query={"state": state}, verifier="verifier-1")
+    )
+
+    assert response.status == 400
+    assert body(response)["code"] == "MISSING_FIELD"
+
+
+def test_oauth_callback_refuses_a_bad_state() -> None:
+    runtime = make_runtime()
+
+    response = runtime.router.handle(
+        get("/callback/github", query={"code": "code-1", "state": "bad"}, verifier="v")
+    )
+
+    assert response.status == 400
+    assert body(response)["code"] == "INVALID_TOKEN"
+
+
+def test_oauth_callback_refuses_a_replayed_state() -> None:
+    runtime = make_runtime()
+    state = runtime.oauth_states.issue("github")
+    request = get("/callback/github", query={"code": "code-1", "state": state}, verifier="v")
+    runtime.router.handle(request)
+
+    response = runtime.router.handle(request)
+
+    assert response.status == 400
+
+
+def test_oauth_callback_refuses_a_missing_verifier() -> None:
+    runtime = make_runtime()
+    state = runtime.oauth_states.issue("github")
+
+    response = runtime.router.handle(
+        get("/callback/github", query={"code": "code-1", "state": state})
+    )
+
+    assert response.status == 400
+    assert body(response)["code"] == "MISSING_FIELD"
+
+
+def test_oauth_callback_refuses_a_missing_state() -> None:
+    runtime = make_runtime()
+
+    response = runtime.router.handle(
+        get("/callback/github", query={"code": "code-1"}, verifier="verifier-1")
+    )
+
+    assert response.status == 400
+    assert body(response)["code"] == "MISSING_FIELD"
+
+
+def test_route_matching_needs_the_method_the_segments_and_the_literals() -> None:
+    runtime = make_runtime()
+
+    assert runtime.router.handle(post("/callback/github", {})).status == 404
+    assert runtime.router.handle(get("/callback")).status == 404
+    assert runtime.router.handle(get("/nope/github")).status == 404

@@ -102,3 +102,14 @@ class OAuthAccount:
     provider: str
     subject: str
     created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class OAuthState:
+    """One pending OAuth authorization, stored as a digest."""
+
+    id: str
+    provider: str
+    state_digest: str
+    created_at: datetime
+    expires_at: datetime

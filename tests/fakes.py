@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from nexy_auth.models import (
     Credential,
     OAuthAccount,
+    OAuthState,
     Session,
     User,
     VerificationPurpose,
@@ -150,6 +151,22 @@ class InMemoryOAuthAccountStore:
 
     def add(self, account: OAuthAccount) -> None:
         self.accounts[account.id] = account
+
+
+class InMemoryOAuthStateStore:
+    """An OAuth state store that keeps rows in a dictionary."""
+
+    def __init__(self) -> None:
+        self.states: dict[str, OAuthState] = {}
+
+    def add(self, state: OAuthState) -> None:
+        self.states[state.id] = state
+
+    def find_by_digest(self, state_digest: str) -> OAuthState | None:
+        return next((row for row in self.states.values() if row.state_digest == state_digest), None)
+
+    def remove(self, state_id: str) -> None:
+        self.states.pop(state_id, None)
 
 
 def make_user(

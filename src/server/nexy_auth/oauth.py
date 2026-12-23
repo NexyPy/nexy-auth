@@ -19,6 +19,7 @@ from typing import Protocol
 
 VERIFIER_BYTES = 64
 VERIFIER_PATTERN = re.compile(r"[A-Za-z0-9\-._~]{43,128}")
+CODE_VERIFIER_COOKIE_NAME = "nexy_auth.code_verifier"
 
 
 def code_verifier() -> str:

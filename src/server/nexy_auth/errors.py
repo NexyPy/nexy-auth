@@ -104,3 +104,8 @@ class MissingFieldError(AuthError):
 class NotFoundError(AuthError):
     code = "NOT_FOUND"
     status = 404
+
+
+class ProviderNotFoundError(AuthError):
+    code = "PROVIDER_NOT_FOUND"
+    status = 404

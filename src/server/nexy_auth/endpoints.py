@@ -10,9 +10,17 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from nexy_auth.email_password import EmailPasswordService, normalize_email
-from nexy_auth.errors import InvalidSessionError, MissingFieldError, UserNotFoundError
+from nexy_auth.errors import (
+    InvalidSessionError,
+    MissingFieldError,
+    ProviderNotFoundError,
+    UserNotFoundError,
+)
 from nexy_auth.http import Request, Response, json_response
 from nexy_auth.models import Session, User
+from nexy_auth.oauth import CODE_VERIFIER_COOKIE_NAME, OAuthProvider
+from nexy_auth.oauth_sign_in import OAuthSignIn
+from nexy_auth.oauth_state import OAuthStates
 from nexy_auth.password_reset import PasswordResetService
 from nexy_auth.ports import UserStore
 from nexy_auth.session import COOKIE_NAME, IssuedSession, SessionCookie, SessionService
@@ -28,6 +36,9 @@ class Auth:
     sessions: SessionService
     verification: EmailVerificationService
     password_reset: PasswordResetService
+    providers: Mapping[str, OAuthProvider]
+    oauth_states: OAuthStates
+    oauth_sign_in: OAuthSignIn
 
 
 def sign_up(auth: Auth, request: Request) -> Response:
@@ -132,6 +143,29 @@ def revoke_session(auth: Auth, request: Request) -> Response:
     payload = request.json()
     auth.sessions.revoke_by_id(session.user_id, required_str(payload, "sessionId"))
     return json_response(200, {})
+
+
+def oauth_callback(auth: Auth, request: Request, params: Mapping[str, str]) -> Response:
+    """Exchange the provider code after spending the state, and sign in."""
+    provider_name = params["provider"]
+    provider = auth.providers.get(provider_name)
+    if provider is None:
+        raise ProviderNotFoundError
+    code = request.query.get("code")
+    state = request.query.get("state")
+    verifier = request.cookie(CODE_VERIFIER_COOKIE_NAME)
+    if not code or not state or not verifier:
+        raise MissingFieldError
+    auth.oauth_states.consume(state, provider_name)
+    identity = provider.exchange_code(code, verifier)
+    issued = auth.oauth_sign_in.sign_in(identity)
+    response = issued_response(auth, issued)
+    return response.with_header("Set-Cookie", _clear_verifier_cookie())
+
+
+def _clear_verifier_cookie() -> str:
+    """Expire the PKCE cookie; it is spent with the code exchange."""
+    return f"{CODE_VERIFIER_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
 
 
 def required_str(payload: Mapping[str, object], name: str) -> str:

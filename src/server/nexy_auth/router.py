@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 
 from nexy_auth.endpoints import (
     Auth,
     change_password,
     get_session,
     list_sessions,
+    oauth_callback,
     request_password_reset,
     reset_password,
     revoke_session,
@@ -28,6 +29,8 @@ from nexy_auth.http import (
 )
 
 Handler = Callable[[Auth, Request], Response]
+PatternHandler = Callable[[Auth, Request, Mapping[str, str]], Response]
+PatternRoute = tuple[str, tuple[str, ...], PatternHandler]
 
 
 def _routes() -> dict[tuple[str, str], Handler]:
@@ -47,6 +50,29 @@ def _routes() -> dict[tuple[str, str], Handler]:
     }
 
 
+def _pattern_routes() -> tuple[PatternRoute, ...]:
+    """The endpoints whose path carries a name, like the provider in a callback."""
+    return (("GET", ("callback", "{provider}"), oauth_callback),)
+
+
+def _segments(path: str) -> tuple[str, ...]:
+    """Split a path into its non-empty segments."""
+    return tuple(segment for segment in path.split("/") if segment)
+
+
+def _match(pattern: tuple[str, ...], parts: tuple[str, ...]) -> dict[str, str] | None:
+    """Match one pattern against path segments, capturing the named ones."""
+    if len(pattern) != len(parts):
+        return None
+    params: dict[str, str] = {}
+    for wanted, actual in zip(pattern, parts, strict=True):
+        if wanted.startswith("{") and wanted.endswith("}"):
+            params[wanted[1:-1]] = actual
+        elif wanted != actual:
+            return None
+    return params
+
+
 class Router:
     """Serve the authentication endpoints for one service graph."""
 
@@ -60,6 +86,7 @@ class Router:
         self._allowed_origins = allowed_origins
         self._max_body = max_body
         self._routes = _routes()
+        self._pattern_routes = _pattern_routes()
 
     def handle(self, request: Request) -> Response:
         """Answer one request, turning a domain refusal into its response."""
@@ -73,6 +100,18 @@ class Router:
         if len(request.body) > self._max_body:
             raise RequestBodyTooLargeError
         handler = self._routes.get((request.method, request.path))
-        if handler is None:
-            raise NotFoundError
-        return handler(self._auth, request)
+        if handler is not None:
+            return handler(self._auth, request)
+        matched = self._match_pattern(request)
+        if matched is not None:
+            return matched
+        raise NotFoundError
+
+    def _match_pattern(self, request: Request) -> Response | None:
+        for method, pattern, handler in self._pattern_routes:
+            if method != request.method:
+                continue
+            params = _match(pattern, _segments(request.path))
+            if params is not None:
+                return handler(self._auth, request, params)
+        return None
