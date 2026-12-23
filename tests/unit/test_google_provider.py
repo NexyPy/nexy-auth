@@ -1,7 +1,5 @@
 """The Google adapter verifies the ID token signature and claims with a fake transport."""
 
-import base64
-import hashlib
 import json
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -11,35 +9,10 @@ import pytest
 from nexy_auth.errors import ProviderExchangeError
 from nexy_auth.google import DISCOVERY_URL, GoogleProvider
 
-from fakes import FakeClock
+from fakes import FakeClock, b64url_encode, rsa_jwk, sign_id_token
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 EXPIRES = int(NOW.timestamp()) + 600
-
-# A throwaway 2048-bit RSA key that exists only to sign test tokens.
-TEST_N = int(
-    "2206958307718184081707634799342947450392366822026927996023042418104098203757"
-    "2219227266923228642156436327451035147979726085529643942392150117611440938669"
-    "0466784994390713517295917723870708175597350953591991062704069513944242350191"
-    "0264010378414683543571867840309127961305451610479545250077833854372087285220"
-    "3493729843320634517545566842437755241128956555526114168144200876893318497258"
-    "6888518716391836369850704355684265854566156954222461125381529601448238937792"
-    "8836990820382655300092922205068094784366267659387097411916887301210428218031"
-    "7131672384342676649821961521548051844770876118902236768622197556932539606035"
-    "163213433"
-)
-TEST_E = 65537
-TEST_D = int(
-    "5319386784304036696930623342405211355915044083867565094096309534610504181012"
-    "2551836171191243181510231981552163504016776504653499263776492865910817389787"
-    "5900018686794376977521955589314841085002312434300851248033806561124515651342"
-    "7530688609492797187107605989362201894925193402511179433990262450543217385471"
-    "0992736785089685380816122127562317995525372474287790857501278036935136932991"
-    "4418293257089507064442121706406886723196292876341970462416097801256678658431"
-    "5560265551830688924462793069643295371058317599058094245711713161249855973369"
-    "1433632436408419454809746318041131920076491608728837924614774001723054121358"
-    "77146773"
-)
 
 DISCOVERY = {
     "issuer": "https://accounts.google.com",
@@ -59,37 +32,17 @@ CLAIMS = {
 }
 
 
-def _b64url(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
-
-
 JWKS = {
     "keys": [
         "junk-entry",
         {"kty": "EC", "kid": "ec-key", "crv": "P-256"},
-        {
-            "kty": "RSA",
-            "kid": "test-key",
-            "n": _b64url(TEST_N.to_bytes(256, "big")),
-            "e": _b64url(TEST_E.to_bytes(3, "big")),
-        },
+        rsa_jwk(),
     ]
 }
 
 
-def _sign(signing_input: bytes) -> str:
-    suffix = bytes.fromhex("3031300d060960864801650304020105000420")
-    suffix += hashlib.sha256(signing_input).digest()
-    encoded = b"\x00\x01" + b"\xff" * (256 - len(suffix) - 3) + b"\x00" + suffix
-    signature = pow(int.from_bytes(encoded, "big"), TEST_D, TEST_N).to_bytes(256, "big")
-    return _b64url(signature)
-
-
 def make_token(claims: Mapping[str, object] | None = None, kid: str = "test-key") -> str:
-    merged = {**CLAIMS, **(claims or {})}
-    header = _b64url(json.dumps({"alg": "RS256", "typ": "JWT", "kid": kid}).encode())
-    payload = _b64url(json.dumps(merged).encode())
-    return f"{header}.{payload}.{_sign(f'{header}.{payload}'.encode())}"
+    return sign_id_token({**CLAIMS, **(claims or {})}, kid)
 
 
 class FakeTransport:
@@ -226,7 +179,7 @@ def test_exchange_code_refuses_an_expired_id_token() -> None:
 
 def test_exchange_code_refuses_a_tampered_payload() -> None:
     header, _, signature = make_token().split(".")
-    forged = _b64url(json.dumps({**CLAIMS, "email": "eve@evil.example"}).encode())
+    forged = b64url_encode(json.dumps({**CLAIMS, "email": "eve@evil.example"}).encode())
     provider, _ = make_provider(token=f"{header}.{forged}.{signature}")
 
     with pytest.raises(ProviderExchangeError):
@@ -289,8 +242,8 @@ def test_exchange_code_refuses_a_token_answer_without_an_id_token(
     [
         "one.two",
         "a.b.c",
-        _b64url(b"[1]") + "." + _b64url(b"{}") + ".sig",
-        _b64url(b'{"kid":"test-key"}') + "." + _b64url(b"[1]") + ".sig",
+        b64url_encode(b"[1]") + "." + b64url_encode(b"{}") + ".sig",
+        b64url_encode(b'{"kid":"test-key"}') + "." + b64url_encode(b"[1]") + ".sig",
     ],
 )
 def test_exchange_code_refuses_a_malformed_id_token(token: str) -> None:
