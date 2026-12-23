@@ -1,7 +1,13 @@
 """PKCE against the RFC 7636 vector, and the provider interface."""
 
 import pytest
-from nexy_auth.oauth import OAuthIdentity, OAuthProvider, code_challenge, code_verifier
+from nexy_auth.oauth import (
+    OAuthIdentity,
+    OAuthProvider,
+    code_challenge,
+    code_verifier,
+    code_verifier_cookie,
+)
 
 # RFC 7636, Appendix B.
 RFC_VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
@@ -21,6 +27,22 @@ def test_code_verifier_is_url_safe_and_within_the_rfc_bounds() -> None:
 
 def test_two_verifiers_differ() -> None:
     assert code_verifier() != code_verifier()
+
+
+def test_code_verifier_cookie_is_httponly_lax_and_secure() -> None:
+    header = code_verifier_cookie("verifier-1", 600)
+
+    assert header.startswith("nexy_auth.code_verifier=verifier-1")
+    assert "HttpOnly" in header
+    assert "SameSite=Lax" in header
+    assert "Secure" in header
+    assert "Max-Age=600" in header
+
+
+def test_code_verifier_cookie_can_omit_secure_for_local_http() -> None:
+    header = code_verifier_cookie("verifier-1", 600, secure=False)
+
+    assert "Secure" not in header
 
 
 @pytest.mark.parametrize(

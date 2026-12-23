@@ -35,6 +35,20 @@ def code_challenge(verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
+def code_verifier_cookie(verifier: str, max_age_seconds: int, secure: bool = True) -> str:
+    """Render the Set-Cookie header that carries the PKCE verifier to the callback."""
+    attributes = [
+        f"{CODE_VERIFIER_COOKIE_NAME}={verifier}",
+        "Path=/",
+        "HttpOnly",
+        "SameSite=Lax",
+        f"Max-Age={max_age_seconds}",
+    ]
+    if secure:
+        attributes.append("Secure")
+    return "; ".join(attributes)
+
+
 @dataclass(frozen=True, slots=True)
 class OAuthIdentity:
     """What a provider tells about a signed-in person."""

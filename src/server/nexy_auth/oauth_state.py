@@ -33,6 +33,11 @@ class OAuthStates:
         self._clock = clock
         self._lifetime = lifetime
 
+    @property
+    def lifetime_seconds(self) -> int:
+        """The state lifetime in seconds, for the verifier cookie's Max-Age."""
+        return int(self._lifetime.total_seconds())
+
     def issue(self, provider: str) -> str:
         """Store a fresh state for the provider and return its value."""
         now = self._clock.now()

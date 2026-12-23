@@ -18,7 +18,13 @@ from nexy_auth.errors import (
 )
 from nexy_auth.http import Request, Response, json_response
 from nexy_auth.models import Session, User
-from nexy_auth.oauth import CODE_VERIFIER_COOKIE_NAME, OAuthProvider
+from nexy_auth.oauth import (
+    CODE_VERIFIER_COOKIE_NAME,
+    OAuthProvider,
+    code_challenge,
+    code_verifier,
+    code_verifier_cookie,
+)
 from nexy_auth.oauth_sign_in import OAuthSignIn
 from nexy_auth.oauth_state import OAuthStates
 from nexy_auth.password_reset import PasswordResetService
@@ -145,6 +151,20 @@ def revoke_session(auth: Auth, request: Request) -> Response:
     return json_response(200, {})
 
 
+def sign_in_social(auth: Auth, request: Request) -> Response:
+    """Start a provider flow and answer with its authorization URL."""
+    payload = request.json()
+    provider_name = required_str(payload, "provider")
+    provider = auth.providers.get(provider_name)
+    if provider is None:
+        raise ProviderNotFoundError
+    state = auth.oauth_states.issue(provider_name)
+    verifier = code_verifier()
+    url = provider.authorization_url(state, code_challenge(verifier))
+    cookie = code_verifier_cookie(verifier, auth.oauth_states.lifetime_seconds)
+    return json_response(200, {"url": url}).with_header("Set-Cookie", cookie)
+
+
 def oauth_callback(auth: Auth, request: Request, params: Mapping[str, str]) -> Response:
     """Exchange the provider code after spending the state, and sign in."""
     provider_name = params["provider"]
@@ -165,7 +185,7 @@ def oauth_callback(auth: Auth, request: Request, params: Mapping[str, str]) -> R
 
 def _clear_verifier_cookie() -> str:
     """Expire the PKCE cookie; it is spent with the code exchange."""
-    return f"{CODE_VERIFIER_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+    return code_verifier_cookie("", 0, secure=False)
 
 
 def required_str(payload: Mapping[str, object], name: str) -> str:
