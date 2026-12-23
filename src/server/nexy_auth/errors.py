@@ -95,3 +95,12 @@ class MissingOriginError(AuthError):
 class InvalidOriginError(AuthError):
     code = "INVALID_ORIGIN"
     status = 403
+
+
+class MissingFieldError(AuthError):
+    code = "MISSING_FIELD"
+
+
+class NotFoundError(AuthError):
+    code = "NOT_FOUND"
+    status = 404

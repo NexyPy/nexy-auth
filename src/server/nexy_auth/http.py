@@ -31,6 +31,8 @@ class Request:
     path: str
     headers: Mapping[str, str] = field(default_factory=dict)
     body: bytes = b""
+    query: Mapping[str, str] = field(default_factory=dict)
+    client_address: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "method", self.method.upper())
