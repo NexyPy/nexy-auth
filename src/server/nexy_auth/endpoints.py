@@ -28,6 +28,7 @@ from nexy_auth.oauth import (
 from nexy_auth.oauth_sign_in import OAuthSignIn
 from nexy_auth.oauth_state import OAuthStates
 from nexy_auth.password_reset import PasswordResetService
+from nexy_auth.passwordless import PasswordlessSignIn
 from nexy_auth.ports import UserStore
 from nexy_auth.session import COOKIE_NAME, IssuedSession, SessionCookie, SessionService
 from nexy_auth.verification import EmailVerificationService
@@ -45,6 +46,7 @@ class Auth:
     providers: Mapping[str, OAuthProvider]
     oauth_states: OAuthStates
     oauth_sign_in: OAuthSignIn
+    passwordless: PasswordlessSignIn
 
 
 def sign_up(auth: Auth, request: Request) -> Response:
@@ -149,6 +151,23 @@ def revoke_session(auth: Auth, request: Request) -> Response:
     payload = request.json()
     auth.sessions.revoke_by_id(session.user_id, required_str(payload, "sessionId"))
     return json_response(200, {})
+
+
+def send_verification_otp(auth: Auth, request: Request) -> Response:
+    """Mail a passwordless sign-in code to the address."""
+    payload = request.json()
+    auth.passwordless.request_code(required_str(payload, "email"))
+    return json_response(200, {})
+
+
+def sign_in_email_otp(auth: Auth, request: Request) -> Response:
+    """Sign in with the code mailed to the address."""
+    payload = request.json()
+    issued = auth.passwordless.verify_code(
+        email=required_str(payload, "email"),
+        code=required_str(payload, "otp"),
+    )
+    return issued_response(auth, issued)
 
 
 def sign_in_social(auth: Auth, request: Request) -> Response:

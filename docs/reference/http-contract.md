@@ -43,6 +43,8 @@ contract, and a change to one is a breaking change.
 | POST | `/change-password` | `{currentPassword, newPassword}` | `{}` | kept | 400 `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`, `MISSING_FIELD`; 401 `INVALID_TOKEN`, `INVALID_EMAIL_OR_PASSWORD` |
 | POST | `/revoke-session` | `{sessionId}` | `{}` | none | 401 `INVALID_TOKEN` |
 | POST | `/sign-in/social` | `{provider}` | `{url}` | PKCE set | 400 `MISSING_FIELD`; 404 `PROVIDER_NOT_FOUND` |
+| POST | `/email-otp/send-verification-otp` | `{email}` | `{}` | none | 400 `INVALID_EMAIL`; 429 `TOO_MANY_REQUESTS` |
+| POST | `/sign-in/email-otp` | `{email, otp}` | `{user, session}` | set | 400 `MISSING_FIELD`, `INVALID_OTP`; 429 `TOO_MANY_ATTEMPTS`; 400 `OTP_EXPIRED` |
 | GET or POST | `/callback/{provider}` | query or form `{code, state}` and PKCE cookie | `{user, session}` | set, PKCE cleared | 400 `MISSING_FIELD`, `INVALID_TOKEN`, `TOKEN_EXPIRED`; 403 `EMAIL_NOT_VERIFIED`; 404 `PROVIDER_NOT_FOUND`; 502 `FAILED_TO_GET_USER_INFO` |
 
 `/change-password` needs a session cookie. It keeps the session that asked and revokes
@@ -60,6 +62,12 @@ fail. The PKCE verifier travels in the `nexy_auth.code_verifier` cookie: `HttpOn
 the answer carries the provider's authorization URL in `url` and sets that cookie for the state
 lifetime, and the client redirects the browser to `url`. An unknown provider answers
 `404 PROVIDER_NOT_FOUND` and stores no state.
+
+A passwordless sign-in starts with `/email-otp/send-verification-otp`, which mails a six-digit
+code valid for five minutes. The user then posts `/sign-in/email-otp` with the code; on success
+the email is marked verified and a session cookie is set. The code is stored only as an
+Argon2id hash, allows three wrong attempts before it is invalidated, and expires after five
+minutes. An unknown address is not rejected (no enumeration), but the rate limit applies.
 
 Every POST can also answer `403` for the origin, `413` for the body size and `400 INVALID_BODY`
 for a malformed body. An unknown route answers `404 NOT_FOUND`.
@@ -109,7 +117,7 @@ a browser client uses the cookie, and a body token would defeat `HttpOnly`.
 
 ## What is not covered yet
 
-- Second-factor challenge and passwordless flows. Their interfaces are listed in issue 4
+- Second-factor challenge (TOTP, backup codes). Their interfaces are listed in issue 4
   and will extend this page. The five provider adapters of issue 3 all ship: GitHub,
   Google over discovery, Microsoft over Entra ID, Discord, and Apple. An Apple identity
   carries no name, because Apple sends the name only in the first form_post payload, which
