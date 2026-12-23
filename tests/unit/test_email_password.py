@@ -1,6 +1,6 @@
 """Email and password sign-up and sign-in refuse hostile input and keep secrets hashed."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from nexy_auth.email_password import EmailPasswordService
@@ -10,10 +10,12 @@ from nexy_auth.errors import (
     InvalidEmailError,
     InvalidSessionError,
     LongPasswordError,
+    RateLimitedError,
     WeakPasswordError,
 )
 from nexy_auth.models import User
 from nexy_auth.password import Argon2idHasher
+from nexy_auth.rate_limit import FixedWindowRateLimiter
 from nexy_auth.session import SessionService
 
 from fakes import (
@@ -46,12 +48,14 @@ def build_service(
     users = InMemoryUserStore()
     credentials = InMemoryCredentialStore()
     sessions = SessionService(InMemorySessionStore(), FakeClock(NOW))
+    limiter = FixedWindowRateLimiter(clock=FakeClock(NOW), limit=3, window=timedelta(minutes=1))
     service = EmailPasswordService(
         users=users,
         credentials=credentials,
         sessions=sessions,
         hasher=hasher,
         clock=FakeClock(NOW),
+        limiter=limiter,
     )
     return service, users, credentials, sessions
 
@@ -166,6 +170,7 @@ def test_sign_in_upgrades_an_old_hash_after_a_successful_check() -> None:
         sessions=SessionService(InMemorySessionStore(), FakeClock(NOW)),
         hasher=STRONG_HASHER,
         clock=FakeClock(NOW),
+        limiter=FixedWindowRateLimiter(clock=FakeClock(NOW), limit=3),
     )
 
     strong_service.sign_in("ada@example.com", PASSWORD)
@@ -192,3 +197,26 @@ def test_sign_out_revokes_the_session() -> None:
 
     with pytest.raises(InvalidSessionError):
         sessions.authenticate(issued.token)
+
+
+def test_sign_in_refuses_after_the_attempt_limit() -> None:
+    service, _, _ = make_service()
+    service.sign_up("Ada", "ada@example.com", PASSWORD)
+    for _ in range(3):
+        with pytest.raises(InvalidCredentialsError):
+            service.sign_in("ada@example.com", "wrong password")
+
+    with pytest.raises(RateLimitedError):
+        service.sign_in("ada@example.com", PASSWORD)
+
+
+def test_sign_in_rate_limit_is_separate_per_client() -> None:
+    service, _, _ = make_service()
+    service.sign_up("Ada", "ada@example.com", PASSWORD)
+    for _ in range(3):
+        with pytest.raises(InvalidCredentialsError):
+            service.sign_in("ada@example.com", "wrong password", client_key="10.0.0.1")
+
+    signed_in = service.sign_in("ada@example.com", PASSWORD, client_key="10.0.0.2")
+
+    assert "HttpOnly" in signed_in.cookie.set_header()

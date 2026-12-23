@@ -6,6 +6,7 @@ import hashlib
 import secrets
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 
 TOKEN_BYTES = 32
 
@@ -70,3 +71,23 @@ class Credential:
     id: str
     user_id: str
     password_hash: str
+
+
+class VerificationPurpose(StrEnum):
+    """Why a one-time token was issued."""
+
+    EMAIL_VERIFICATION = "email_verification"
+    # An enum member that names a token purpose, not a secret.
+    PASSWORD_RESET = "password_reset"  # nosec B105
+
+
+@dataclass(frozen=True, slots=True)
+class VerificationToken:
+    """One stored one-time token row."""
+
+    id: str
+    user_id: str
+    purpose: VerificationPurpose
+    token_digest: str
+    created_at: datetime
+    expires_at: datetime

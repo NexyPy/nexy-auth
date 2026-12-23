@@ -80,7 +80,7 @@ class SessionService:
         """Create a session for the user and return it with its cookie."""
         now = self._clock.now()
         token = SessionToken.generate()
-        session = _build_session(user_id, token, now, self._lifetime, ip_address, user_agent)
+        session = self._new_session(user_id, token, now, ip_address, user_agent)
         self._store.add(session)
         return self._issue(session, token.value)
 
@@ -115,28 +115,30 @@ class SessionService:
         if session is not None:
             self._store.remove(session.id)
 
+    def revoke_all(self, user_id: str) -> None:
+        """Remove every session of a user."""
+        self._store.remove_for_user(user_id)
+
     def _issue(self, session: Session, token: str) -> IssuedSession:
         seconds = int(self._lifetime.total_seconds())
         cookie = SessionCookie(token=token, max_age_seconds=seconds, secure=self._secure_cookie)
         return IssuedSession(session=session, cookie=cookie)
 
-
-def _build_session(
-    user_id: str,
-    token: SessionToken,
-    now: datetime,
-    lifetime: timedelta,
-    ip_address: str | None,
-    user_agent: str | None,
-) -> Session:
-    """Build one session row; the store keeps only the token digest."""
-    return Session(
-        id=uuid4().hex,
-        user_id=user_id,
-        token_digest=token.digest,
-        created_at=now,
-        expires_at=now + lifetime,
-        last_used_at=now,
-        ip_address=ip_address,
-        user_agent=user_agent,
-    )
+    def _new_session(
+        self,
+        user_id: str,
+        token: SessionToken,
+        now: datetime,
+        ip_address: str | None,
+        user_agent: str | None,
+    ) -> Session:
+        return Session(
+            id=uuid4().hex,
+            user_id=user_id,
+            token_digest=token.digest,
+            created_at=now,
+            expires_at=now + self._lifetime,
+            last_used_at=now,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )

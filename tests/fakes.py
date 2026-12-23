@@ -8,7 +8,13 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from nexy_auth.models import Credential, Session, User
+from nexy_auth.models import (
+    Credential,
+    Session,
+    User,
+    VerificationPurpose,
+    VerificationToken,
+)
 
 
 class FakeClock:
@@ -30,10 +36,16 @@ class InMemoryUserStore:
     def __init__(self) -> None:
         self.users: dict[str, User] = {}
 
+    def find_by_id(self, user_id: str) -> User | None:
+        return self.users.get(user_id)
+
     def find_by_email(self, email: str) -> User | None:
         return next((row for row in self.users.values() if row.email == email), None)
 
     def add(self, user: User) -> None:
+        self.users[user.id] = user
+
+    def update(self, user: User) -> None:
         self.users[user.id] = user
 
 
@@ -72,3 +84,63 @@ class InMemorySessionStore:
 
     def remove(self, session_id: str) -> None:
         self.sessions.pop(session_id, None)
+
+    def remove_for_user(self, user_id: str) -> None:
+        for session_id in [key for key, row in self.sessions.items() if row.user_id == user_id]:
+            del self.sessions[session_id]
+
+
+class InMemoryVerificationTokenStore:
+    """A one-time token store that keeps rows in a dictionary."""
+
+    def __init__(self) -> None:
+        self.tokens: dict[str, VerificationToken] = {}
+
+    def add(self, token: VerificationToken) -> None:
+        self.tokens[token.id] = token
+
+    def find_by_digest(self, token_digest: str) -> VerificationToken | None:
+        return next((row for row in self.tokens.values() if row.token_digest == token_digest), None)
+
+    def remove(self, token_id: str) -> None:
+        self.tokens.pop(token_id, None)
+
+    def remove_for_user(self, user_id: str, purpose: VerificationPurpose) -> None:
+        for token_id in [
+            key
+            for key, row in self.tokens.items()
+            if row.user_id == user_id and row.purpose is purpose
+        ]:
+            del self.tokens[token_id]
+
+
+class RecordingMailer:
+    """A mailer that records what it would have sent."""
+
+    def __init__(self) -> None:
+        self.verifications: list[tuple[str, str]] = []
+        self.resets: list[tuple[str, str]] = []
+
+    def send_verification(self, to: str, token: str) -> None:
+        self.verifications.append((to, token))
+
+    def send_password_reset(self, to: str, token: str) -> None:
+        self.resets.append((to, token))
+
+
+def make_user(
+    now: datetime,
+    user_id: str = "user-1",
+    email: str = "ada@example.com",
+    email_verified: bool = False,
+) -> User:
+    """Build a user row for a test."""
+    return User(
+        id=user_id,
+        name="Ada",
+        email=email,
+        email_verified=email_verified,
+        image=None,
+        created_at=now,
+        updated_at=now,
+    )

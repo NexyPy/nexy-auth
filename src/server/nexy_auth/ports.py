@@ -9,13 +9,27 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Protocol
 
-from nexy_auth.models import Credential, Session, User
+from nexy_auth.models import Credential, Session, User, VerificationPurpose, VerificationToken
 
 
 class Clock(Protocol):
     """The current time, injected so a test never sleeps."""
 
     def now(self) -> datetime: ...
+
+
+class RateLimiter(Protocol):
+    """A counter that refuses an attempt over its limit."""
+
+    def allow(self, key: str) -> bool: ...
+
+
+class Mailer(Protocol):
+    """Delivers the links a person needs, through the host's mail stack."""
+
+    def send_verification(self, to: str, token: str) -> None: ...
+
+    def send_password_reset(self, to: str, token: str) -> None: ...
 
 
 class PasswordHasher(Protocol):
@@ -31,9 +45,13 @@ class PasswordHasher(Protocol):
 class UserStore(Protocol):
     """Persistence for user rows."""
 
+    def find_by_id(self, user_id: str) -> User | None: ...
+
     def find_by_email(self, email: str) -> User | None: ...
 
     def add(self, user: User) -> None: ...
+
+    def update(self, user: User) -> None: ...
 
 
 class CredentialStore(Protocol):
@@ -46,6 +64,18 @@ class CredentialStore(Protocol):
     def update(self, credential: Credential) -> None: ...
 
 
+class VerificationTokenStore(Protocol):
+    """Persistence for single-use tokens."""
+
+    def add(self, token: VerificationToken) -> None: ...
+
+    def find_by_digest(self, token_digest: str) -> VerificationToken | None: ...
+
+    def remove(self, token_id: str) -> None: ...
+
+    def remove_for_user(self, user_id: str, purpose: VerificationPurpose) -> None: ...
+
+
 class SessionStore(Protocol):
     """Persistence for session rows."""
 
@@ -56,3 +86,5 @@ class SessionStore(Protocol):
     def update(self, session: Session) -> None: ...
 
     def remove(self, session_id: str) -> None: ...
+
+    def remove_for_user(self, user_id: str) -> None: ...
