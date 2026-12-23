@@ -106,10 +106,10 @@ a browser client uses the cookie, and a body token would defeat `HttpOnly`.
 
 ## What is not covered yet
 
-- The remaining provider adapters (Apple and Discord) behind the
-  `OAuthProvider` interface. GitHub ships, Google ships through the discovery document
-  and verified ID token claims, and Microsoft ships over Entra ID with its per-tenant
-  issuer binding. Second-factor challenge and passwordless flows are also still missing.
+- The Apple provider adapter behind the `OAuthProvider` interface. GitHub ships, Google
+  ships through the discovery document and verified ID token claims, Microsoft ships over
+  Entra ID with its per-tenant issuer binding, and Discord ships over its token endpoint
+  and `/users/@me`. Second-factor challenge and passwordless flows are also still missing.
   Their interfaces are listed in issues 3 and 4 and will extend this page.
 - CSRF tokens for clients that cannot send an Origin header.
 - Trusted proxy handling: the adapter sets the client address from the transport, never from a
