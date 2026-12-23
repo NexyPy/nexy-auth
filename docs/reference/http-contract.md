@@ -106,10 +106,10 @@ a browser client uses the cookie, and a body token would defeat `HttpOnly`.
 
 ## What is not covered yet
 
-- The remaining provider adapters (Google, Apple, Microsoft, Discord and generic OpenID
-  Connect issuers) behind the `OAuthProvider` interface. GitHub ships. Second-factor
-  challenge and passwordless flows are also still missing. Their interfaces are listed in
-  issues 3 and 4 and will extend this page.
+- The remaining provider adapters (Apple, Microsoft, Discord) behind the
+  `OAuthProvider` interface. GitHub ships, and Google ships through the discovery document
+  and verified ID token claims. Second-factor challenge and passwordless flows are also
+  still missing. Their interfaces are listed in issues 3 and 4 and will extend this page.
 - CSRF tokens for clients that cannot send an Origin header.
 - Trusted proxy handling: the adapter sets the client address from the transport, never from a
   forwarded header without a configured proxy.
