@@ -109,3 +109,8 @@ class NotFoundError(AuthError):
 class ProviderNotFoundError(AuthError):
     code = "PROVIDER_NOT_FOUND"
     status = 404
+
+
+class ProviderExchangeError(AuthError):
+    code = "FAILED_TO_GET_USER_INFO"
+    status = 502
