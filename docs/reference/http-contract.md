@@ -16,7 +16,9 @@ contract, and a change to one is a breaking change.
 - The body limit is 1 MiB by default and is configurable. A larger body is refused with
   `413 BODY_TOO_LARGE` before parsing.
 - Every POST must carry an `Origin` header equal to a configured origin. A missing or `null`
-  origin is `403 MISSING_OR_NULL_ORIGIN`; a foreign one is `403 INVALID_ORIGIN`. GET is exempt.
+  origin is `403 MISSING_OR_NULL_ORIGIN`; a foreign one is `403 INVALID_ORIGIN`. GET is exempt,
+  and so is the provider callback below: a provider redirects or posts back cross-origin, and
+  the single-use state is its CSRF defence.
 - The session lives in the `nexy_auth.session_token` cookie: `HttpOnly`, `SameSite=Lax`,
   `Path=/`, `Secure` outside local HTTP. The token never appears in a response body, and the
   database stores only its SHA-256 digest.
@@ -41,7 +43,7 @@ contract, and a change to one is a breaking change.
 | POST | `/change-password` | `{currentPassword, newPassword}` | `{}` | kept | 400 `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`, `MISSING_FIELD`; 401 `INVALID_TOKEN`, `INVALID_EMAIL_OR_PASSWORD` |
 | POST | `/revoke-session` | `{sessionId}` | `{}` | none | 401 `INVALID_TOKEN` |
 | POST | `/sign-in/social` | `{provider}` | `{url}` | PKCE set | 400 `MISSING_FIELD`; 404 `PROVIDER_NOT_FOUND` |
-| GET | `/callback/{provider}` | query `{code, state}` and PKCE cookie | `{user, session}` | set, PKCE cleared | 400 `MISSING_FIELD`, `INVALID_TOKEN`, `TOKEN_EXPIRED`; 403 `EMAIL_NOT_VERIFIED`; 404 `PROVIDER_NOT_FOUND`; 502 `FAILED_TO_GET_USER_INFO` |
+| GET or POST | `/callback/{provider}` | query or form `{code, state}` and PKCE cookie | `{user, session}` | set, PKCE cleared | 400 `MISSING_FIELD`, `INVALID_TOKEN`, `TOKEN_EXPIRED`; 403 `EMAIL_NOT_VERIFIED`; 404 `PROVIDER_NOT_FOUND`; 502 `FAILED_TO_GET_USER_INFO` |
 
 `/change-password` needs a session cookie. It keeps the session that asked and revokes
 every other session of the user. `/revoke-session` accepts only an id from
@@ -49,11 +51,12 @@ every other session of the user. `/revoke-session` accepts only an id from
 nothing. better-auth revokes by token instead of id; this contract never exposes a token, so the
 id is the handle a client can use.
 
-The OAuth callback is a GET because the provider redirects the browser there, so the Origin
-check and the body limit do not apply to it. The `state` query value is verified against the
-stored digest and spent before the code is exchanged, which makes a replayed callback fail. The
-PKCE verifier travels in the `nexy_auth.code_verifier` cookie: `HttpOnly`, `SameSite=Lax`,
-cleared on the answer. To start a flow, a client POSTs `/sign-in/social` with a provider name;
+The OAuth callback is a GET for redirect providers, and a form POST for Apple, whose
+`response_mode=form_post` posts the code back cross-origin. The body limit applies either way;
+the Origin check does not, because the spent state is the defence. The `state` value is verified
+against the stored digest and spent before the code is exchanged, which makes a replayed callback
+fail. The PKCE verifier travels in the `nexy_auth.code_verifier` cookie: `HttpOnly`,
+`SameSite=Lax`, cleared on the answer. To start a flow, a client POSTs `/sign-in/social` with a provider name;
 the answer carries the provider's authorization URL in `url` and sets that cookie for the state
 lifetime, and the client redirects the browser to `url`. An unknown provider answers
 `404 PROVIDER_NOT_FOUND` and stores no state.
@@ -106,11 +109,11 @@ a browser client uses the cookie, and a body token would defeat `HttpOnly`.
 
 ## What is not covered yet
 
-- The Apple provider adapter behind the `OAuthProvider` interface. GitHub ships, Google
-  ships through the discovery document and verified ID token claims, Microsoft ships over
-  Entra ID with its per-tenant issuer binding, and Discord ships over its token endpoint
-  and `/users/@me`. Second-factor challenge and passwordless flows are also still missing.
-  Their interfaces are listed in issues 3 and 4 and will extend this page.
+- Second-factor challenge and passwordless flows. Their interfaces are listed in issue 4
+  and will extend this page. The five provider adapters of issue 3 all ship: GitHub,
+  Google over discovery, Microsoft over Entra ID, Discord, and Apple. An Apple identity
+  carries no name, because Apple sends the name only in the first form_post payload, which
+  is not part of the ID token.
 - CSRF tokens for clients that cannot send an Origin header.
 - Trusted proxy handling: the adapter sets the client address from the transport, never from a
   forwarded header without a configured proxy.

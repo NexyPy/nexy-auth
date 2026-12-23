@@ -169,3 +169,29 @@ def test_response_with_header_appends_without_mutating() -> None:
 
     assert base.headers == ()
     assert with_header.header("set-cookie") == "a=b"
+
+
+def test_form_parses_urlencoded_pairs_and_keeps_the_first_duplicate() -> None:
+    request = Request(
+        method="POST", path="/callback/apple", headers={}, body=b"code=abc&code=second&state=x%20y"
+    )
+
+    assert request.form() == {"code": "abc", "state": "x y"}
+
+
+def test_form_refuses_a_body_that_is_not_utf8() -> None:
+    request = Request(method="POST", path="/callback/apple", headers={}, body=b"code=\xff")
+
+    with pytest.raises(MalformedBodyError):
+        request.form()
+
+
+def test_value_prefers_the_query_then_the_form_then_none() -> None:
+    from_query = Request(
+        method="POST", path="/", headers={}, query={"code": "query"}, body=b"code=form"
+    )
+    from_form = Request(method="POST", path="/", headers={}, body=b"code=form")
+
+    assert from_query.value("code") == "query"
+    assert from_form.value("code") == "form"
+    assert from_form.value("absent") is None
