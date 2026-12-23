@@ -113,3 +113,16 @@ class OAuthState:
     state_digest: str
     created_at: datetime
     expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class SignInCode:
+    """One pending passwordless code; only its Argon2id hash is stored."""
+
+    id: str
+    user_id: str
+    email: str
+    code_hash: str
+    attempts: int
+    created_at: datetime
+    expires_at: datetime

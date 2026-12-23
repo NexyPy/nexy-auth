@@ -114,3 +114,16 @@ class ProviderNotFoundError(AuthError):
 class ProviderExchangeError(AuthError):
     code = "FAILED_TO_GET_USER_INFO"
     status = 502
+
+
+class InvalidCodeError(AuthError):
+    code = "INVALID_OTP"
+
+
+class OtpExpiredError(AuthError):
+    code = "OTP_EXPIRED"
+
+
+class TooManyAttemptsError(AuthError):
+    code = "TOO_MANY_ATTEMPTS"
+    status = 429

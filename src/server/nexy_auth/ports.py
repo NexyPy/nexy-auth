@@ -15,6 +15,7 @@ from nexy_auth.models import (
     OAuthAccount,
     OAuthState,
     Session,
+    SignInCode,
     User,
     VerificationPurpose,
     VerificationToken,
@@ -39,6 +40,8 @@ class Mailer(Protocol):
     def send_verification(self, to: str, token: str) -> None: ...
 
     def send_password_reset(self, to: str, token: str) -> None: ...
+
+    def send_sign_in_code(self, to: str, code: str) -> None: ...
 
 
 class PasswordHasher(Protocol):
@@ -83,6 +86,20 @@ class VerificationTokenStore(Protocol):
     def remove(self, token_id: str) -> None: ...
 
     def remove_for_user(self, user_id: str, purpose: VerificationPurpose) -> None: ...
+
+
+class SignInCodeStore(Protocol):
+    """Persistence for passwordless codes, one row per address."""
+
+    def add(self, code: SignInCode) -> None: ...
+
+    def find_by_email(self, email: str) -> SignInCode | None: ...
+
+    def update(self, code: SignInCode) -> None: ...
+
+    def remove(self, code_id: str) -> None: ...
+
+    def remove_for_email(self, email: str) -> None: ...
 
 
 class OAuthAccountStore(Protocol):

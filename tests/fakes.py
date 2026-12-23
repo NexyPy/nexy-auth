@@ -17,6 +17,7 @@ from nexy_auth.models import (
     OAuthAccount,
     OAuthState,
     Session,
+    SignInCode,
     User,
     VerificationPurpose,
     VerificationToken,
@@ -129,12 +130,16 @@ class RecordingMailer:
     def __init__(self) -> None:
         self.verifications: list[tuple[str, str]] = []
         self.resets: list[tuple[str, str]] = []
+        self.codes: list[tuple[str, str]] = []
 
     def send_verification(self, to: str, token: str) -> None:
         self.verifications.append((to, token))
 
     def send_password_reset(self, to: str, token: str) -> None:
         self.resets.append((to, token))
+
+    def send_sign_in_code(self, to: str, code: str) -> None:
+        self.codes.append((to, code))
 
 
 class InMemoryOAuthAccountStore:
@@ -171,6 +176,29 @@ class InMemoryOAuthStateStore:
 
     def remove(self, state_id: str) -> None:
         self.states.pop(state_id, None)
+
+
+class InMemorySignInCodeStore:
+    """A sign-in code store that keeps rows in a dictionary."""
+
+    def __init__(self) -> None:
+        self.codes: dict[str, SignInCode] = {}
+
+    def add(self, code: SignInCode) -> None:
+        self.codes[code.id] = code
+
+    def find_by_email(self, email: str) -> SignInCode | None:
+        return next((row for row in self.codes.values() if row.email == email), None)
+
+    def update(self, code: SignInCode) -> None:
+        self.codes[code.id] = code
+
+    def remove(self, code_id: str) -> None:
+        self.codes.pop(code_id, None)
+
+    def remove_for_email(self, email: str) -> None:
+        for code_id in [key for key, row in self.codes.items() if row.email == email]:
+            del self.codes[code_id]
 
 
 def make_user(

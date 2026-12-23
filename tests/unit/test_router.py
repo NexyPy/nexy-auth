@@ -15,6 +15,7 @@ from nexy_auth.oauth_sign_in import OAuthSignIn
 from nexy_auth.oauth_state import OAuthStates
 from nexy_auth.password import Argon2idHasher
 from nexy_auth.password_reset import PasswordResetService
+from nexy_auth.passwordless import PasswordlessSignIn
 from nexy_auth.rate_limit import FixedWindowRateLimiter
 from nexy_auth.router import Router
 from nexy_auth.session import COOKIE_NAME, SessionService
@@ -28,6 +29,7 @@ from fakes import (
     InMemoryOAuthAccountStore,
     InMemoryOAuthStateStore,
     InMemorySessionStore,
+    InMemorySignInCodeStore,
     InMemoryUserStore,
     InMemoryVerificationTokenStore,
     RecordingMailer,
@@ -158,6 +160,15 @@ def make_runtime(limit: int = 100, max_body: int = DEFAULT_MAX_BODY_BYTES) -> Ru
         oauth_states=oauth_states,
         oauth_sign_in=OAuthSignIn(
             users=users, accounts=oauth_accounts, sessions=session_service, clock=clock
+        ),
+        passwordless=PasswordlessSignIn(
+            users=users,
+            codes=InMemorySignInCodeStore(),
+            sessions=session_service,
+            mailer=mailer,
+            hasher=HASHER,
+            clock=clock,
+            limiter=FixedWindowRateLimiter(clock=clock, limit=limit),
         ),
     )
     router = Router(auth=auth, allowed_origins={ORIGIN}, max_body=max_body)
@@ -634,6 +645,53 @@ def test_oauth_callback_accepts_apples_form_post_without_an_origin() -> None:
     assert response.status == 200
     assert cookie_of(response)
     assert runtime.apple_transport.posts[0][1]["code"] == "code-1"
+
+
+def test_send_verification_otp_mails_a_code() -> None:
+    runtime = make_runtime()
+
+    response = runtime.router.handle(
+        post("/email-otp/send-verification-otp", {"email": "ada@example.com"})
+    )
+
+    assert response.status == 200
+    assert len(runtime.mailer.codes) == 1
+
+
+def test_sign_in_email_otp_signs_in_with_the_mailed_code() -> None:
+    runtime = make_runtime()
+    runtime.router.handle(post("/email-otp/send-verification-otp", {"email": "ada@example.com"}))
+    otp = runtime.mailer.codes[0][1]
+
+    response = runtime.router.handle(
+        post("/sign-in/email-otp", {"email": "ada@example.com", "otp": otp})
+    )
+
+    assert response.status == 200
+    assert runtime.router.handle(get("/get-session", cookie=cookie_of(response))).status == 200
+
+
+def test_sign_in_email_otp_refuses_a_wrong_code() -> None:
+    runtime = make_runtime()
+    runtime.router.handle(post("/email-otp/send-verification-otp", {"email": "ada@example.com"}))
+    otp = runtime.mailer.codes[0][1]
+    wrong = "000000" if otp != "000000" else "111111"
+
+    response = runtime.router.handle(
+        post("/sign-in/email-otp", {"email": "ada@example.com", "otp": wrong})
+    )
+
+    assert response.status == 400
+    assert body(response)["code"] == "INVALID_OTP"
+
+
+def test_sign_in_email_otp_refuses_a_missing_otp() -> None:
+    runtime = make_runtime()
+
+    response = runtime.router.handle(post("/sign-in/email-otp", {"email": "ada@example.com"}))
+
+    assert response.status == 400
+    assert body(response)["code"] == "MISSING_FIELD"
 
 
 def verifier_of(response: Response) -> str:
