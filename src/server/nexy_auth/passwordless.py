@@ -67,21 +67,25 @@ class PasswordlessSignIn:
         if not self._limiter.allow(f"sign-in-code:{normalized}"):
             raise RateLimitedError
         user = self._users.find_by_email(normalized) or self._create_user(normalized)
+        self._issue_code(user.id, normalized)
+
+    def _issue_code(self, user_id: str, email: str) -> None:
+        """Replace any pending code for the address with a fresh one."""
         code = f"{secrets.randbelow(10**CODE_DIGITS):0{CODE_DIGITS}d}"
         now = self._clock.now()
-        self._codes.remove_for_email(normalized)
+        self._codes.remove_for_email(email)
         self._codes.add(
             SignInCode(
                 id=uuid4().hex,
-                user_id=user.id,
-                email=normalized,
+                user_id=user_id,
+                email=email,
                 code_hash=self._hasher.hash(code),
                 attempts=0,
                 created_at=now,
                 expires_at=now + self._lifetime,
             )
         )
-        self._mailer.send_sign_in_code(to=normalized, code=code)
+        self._mailer.send_sign_in_code(to=email, code=code)
 
     def verify_code(self, email: str, code: str) -> IssuedSession:
         """Check the code, mark the email verified and open a session."""
