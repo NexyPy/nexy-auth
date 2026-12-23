@@ -4,8 +4,9 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
+from nexy_auth.apple import AppleProvider
 from nexy_auth.email_password import EmailPasswordService
 from nexy_auth.endpoints import Auth
 from nexy_auth.http import DEFAULT_MAX_BODY_BYTES, Request, Response
@@ -21,6 +22,7 @@ from nexy_auth.tokens import OneTimeTokens
 from nexy_auth.verification import EmailVerificationService
 
 from fakes import (
+    TEST_EC_PEM,
     FakeClock,
     InMemoryCredentialStore,
     InMemoryOAuthAccountStore,
@@ -29,6 +31,8 @@ from fakes import (
     InMemoryUserStore,
     InMemoryVerificationTokenStore,
     RecordingMailer,
+    rsa_jwk,
+    sign_id_token,
 )
 
 ORIGIN = "https://app.example.com"
@@ -61,6 +65,31 @@ class StubProvider:
         )
 
 
+class StubAppleTransport:
+    """A transport that answers Apple's token endpoint with a signed ID token."""
+
+    def __init__(self) -> None:
+        self.posts: list[tuple[str, Mapping[str, str], Mapping[str, str]]] = []
+        claims = {
+            "iss": "https://appleid.apple.com",
+            "aud": "client-1",
+            "sub": "apple-123",
+            "email": "ada@privaterelay.appleid.example",
+            "email_verified": "true",
+            "exp": int(NOW.timestamp()) + 600,
+        }
+        self._token = sign_id_token(claims)
+
+    def post_form(
+        self, url: str, fields: Mapping[str, str], headers: Mapping[str, str]
+    ) -> Mapping[str, object]:
+        self.posts.append((url, fields, headers))
+        return {"id_token": self._token}
+
+    def get_json(self, _url: str, _headers: Mapping[str, str]) -> object:
+        return {"keys": [rsa_jwk()]}
+
+
 @dataclass
 class Runtime:
     router: Router
@@ -69,6 +98,8 @@ class Runtime:
     oauth_states: OAuthStates
     oauth_state_store: InMemoryOAuthStateStore
     provider: StubProvider
+    apple: AppleProvider
+    apple_transport: StubAppleTransport
     users: InMemoryUserStore
     credentials: InMemoryCredentialStore
     sessions: InMemorySessionStore
@@ -98,6 +129,16 @@ def make_runtime(limit: int = 100, max_body: int = DEFAULT_MAX_BODY_BYTES) -> Ru
     oauth_states = OAuthStates(store=oauth_state_store, clock=clock)
     oauth_accounts = InMemoryOAuthAccountStore()
     provider = StubProvider()
+    apple_transport = StubAppleTransport()
+    apple = AppleProvider(
+        client_id="client-1",
+        team_id="TEAMID1234",
+        key_id="KEYID12345",
+        private_key_pem=TEST_EC_PEM,
+        transport=apple_transport,
+        clock=clock,
+        redirect_uri="https://app.example.com/callback/apple",
+    )
     auth = Auth(
         users=users,
         email_password=service,
@@ -113,7 +154,7 @@ def make_runtime(limit: int = 100, max_body: int = DEFAULT_MAX_BODY_BYTES) -> Ru
             mailer=mailer,
             hasher=HASHER,
         ),
-        providers={provider.name: provider},
+        providers={provider.name: provider, apple.name: apple},
         oauth_states=oauth_states,
         oauth_sign_in=OAuthSignIn(
             users=users, accounts=oauth_accounts, sessions=session_service, clock=clock
@@ -127,6 +168,8 @@ def make_runtime(limit: int = 100, max_body: int = DEFAULT_MAX_BODY_BYTES) -> Ru
         oauth_states=oauth_states,
         oauth_state_store=oauth_state_store,
         provider=provider,
+        apple=apple,
+        apple_transport=apple_transport,
         users=users,
         credentials=credentials,
         sessions=session_store,
@@ -568,9 +611,29 @@ def test_oauth_callback_refuses_a_missing_state() -> None:
 def test_route_matching_needs_the_method_the_segments_and_the_literals() -> None:
     runtime = make_runtime()
 
-    assert runtime.router.handle(post("/callback/github", {})).status == 404
+    # POST is routed (Apple's form_post), so a bare POST reaches the callback
+    # handler and fails validation instead of missing the route entirely.
+    assert runtime.router.handle(post("/callback/github", {})).status == 400
     assert runtime.router.handle(get("/callback")).status == 404
     assert runtime.router.handle(get("/nope/github")).status == 404
+
+
+def test_oauth_callback_accepts_apples_form_post_without_an_origin() -> None:
+    runtime = make_runtime()
+    state = runtime.oauth_states.issue("apple")
+    body = urlencode({"code": "code-1", "state": state}).encode()
+    request = Request(
+        method="POST",
+        path="/callback/apple",
+        headers={"Cookie": "nexy_auth.code_verifier=verifier-1"},
+        body=body,
+    )
+
+    response = runtime.router.handle(request)
+
+    assert response.status == 200
+    assert cookie_of(response)
+    assert runtime.apple_transport.posts[0][1]["code"] == "code-1"
 
 
 def verifier_of(response: Response) -> str:

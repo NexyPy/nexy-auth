@@ -171,8 +171,8 @@ def oauth_callback(auth: Auth, request: Request, params: Mapping[str, str]) -> R
     provider = auth.providers.get(provider_name)
     if provider is None:
         raise ProviderNotFoundError
-    code = request.query.get("code")
-    state = request.query.get("state")
+    code = request.value("code")
+    state = request.value("state")
     verifier = request.cookie(CODE_VERIFIER_COOKIE_NAME)
     if not code or not state or not verifier:
         raise MissingFieldError

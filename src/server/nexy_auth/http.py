@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from urllib.parse import parse_qs
 
 from nexy_auth.errors import (
     AuthError,
@@ -59,6 +60,18 @@ class Request:
         if not isinstance(payload, dict):
             raise MalformedBodyError
         return payload
+
+    def form(self) -> dict[str, str]:
+        """Parse the body as form fields, keeping the first value of each."""
+        try:
+            text = self.body.decode("utf-8")
+        except UnicodeDecodeError:
+            raise MalformedBodyError from None
+        return {name: values[0] for name, values in parse_qs(text, keep_blank_values=True).items()}
+
+    def value(self, name: str) -> str | None:
+        """Return a query value, falling back to the form body (Apple's form_post)."""
+        return self.query.get(name) or self.form().get(name)
 
 
 def parse_cookies(header: str) -> dict[str, str]:

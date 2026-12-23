@@ -244,3 +244,19 @@ def sign_id_token(claims: Mapping[str, object], kid: str = "test-key") -> str:
     encoded = b"\x00\x01" + b"\xff" * (size - len(suffix) - 3) + b"\x00" + suffix
     signature = pow(int.from_bytes(encoded, "big"), TEST_RSA_D, TEST_RSA_N).to_bytes(size, "big")
     return f"{header}.{payload}.{b64url_encode(signature)}"
+
+
+TEST_EC_PEM = """-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgRD34vfppCZNGBZBP
+liHieAtw8O6lSheSSIjnqsdFeg+hRANCAAS2/NDP3R2OW81C6Ihaje1LRAT2Tnit
+gndDpYeTtFNfeMmFzuTOvtO5YzlvpKbsiRNAlKEJwr7FaOIXaxkxSlCh
+-----END PRIVATE KEY-----
+"""
+
+TEST_EC384_PEM = """-----BEGIN PRIVATE KEY-----
+MIG2AgEAMBAGByqGSM49AgEGBSuBBAAiBIGeMIGbAgEBBDAFRQCeTivdVHj237zO
+u3IUoaDJr2SUIz5TvjeN0dra2iTRliUns309YFbAPU6FefahZANiAARiL77HSdni
+p9qS8fcDUEVhrOAh8o5qkWDOhlNBNlrf6Gh/rSE+6v1ALAO+jWLPxDFkmZwffXTt
+LGh7esZRHqKdq6xErtPhOJ7TwnMB3F2LxqnpagrmKD97aQM2E5f0Hfk=
+-----END PRIVATE KEY-----
+"""

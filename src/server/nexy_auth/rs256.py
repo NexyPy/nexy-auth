@@ -23,6 +23,11 @@ def b64url_decode(segment: str) -> bytes:
     return base64.urlsafe_b64decode(segment.encode("ascii") + padding.encode("ascii"))
 
 
+def b64url_encode(raw: bytes) -> str:
+    """Encode bytes as one unpadded base64url segment."""
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
 def decode_json_object(segment: str) -> Mapping[str, object]:
     """Decode a segment as a JSON object, or raise ValueError."""
     try:

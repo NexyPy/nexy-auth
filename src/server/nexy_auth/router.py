@@ -54,7 +54,11 @@ def _routes() -> dict[tuple[str, str], Handler]:
 
 def _pattern_routes() -> tuple[PatternRoute, ...]:
     """The endpoints whose path carries a name, like the provider in a callback."""
-    return (("GET", ("callback", "{provider}"), oauth_callback),)
+    callback = ("callback", "{provider}")
+    return (
+        ("GET", callback, oauth_callback),
+        ("POST", callback, oauth_callback),
+    )
 
 
 def _segments(path: str) -> tuple[str, ...]:
@@ -98,22 +102,30 @@ class Router:
             return error_response(error)
 
     def _dispatch(self, request: Request) -> Response:
-        check_origin(request, self._allowed_origins)
-        if len(request.body) > self._max_body:
-            raise RequestBodyTooLargeError
         handler = self._routes.get((request.method, request.path))
         if handler is not None:
+            check_origin(request, self._allowed_origins)
+            self._check_body_size(request)
             return handler(self._auth, request)
-        matched = self._match_pattern(request)
-        if matched is not None:
-            return matched
+        found = self._find_pattern(request)
+        if found is not None:
+            # A provider callback is a redirect back, not a browser form from
+            # this app: Apple posts it cross-origin with response_mode
+            # form_post. The single-use state is its CSRF defence.
+            self._check_body_size(request)
+            pattern_handler, params = found
+            return pattern_handler(self._auth, request, params)
         raise NotFoundError
 
-    def _match_pattern(self, request: Request) -> Response | None:
+    def _check_body_size(self, request: Request) -> None:
+        if len(request.body) > self._max_body:
+            raise RequestBodyTooLargeError
+
+    def _find_pattern(self, request: Request) -> tuple[PatternHandler, dict[str, str]] | None:
         for method, pattern, handler in self._pattern_routes:
             if method != request.method:
                 continue
             params = _match(pattern, _segments(request.path))
             if params is not None:
-                return handler(self._auth, request, params)
+                return handler, params
         return None
