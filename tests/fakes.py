@@ -6,6 +6,10 @@ data and leaves nothing behind.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 
 from nexy_auth.models import (
@@ -185,3 +189,58 @@ def make_user(
         created_at=now,
         updated_at=now,
     )
+
+
+# A throwaway 2048-bit RSA key that exists only to sign test ID tokens.
+TEST_RSA_N = int(
+    "2206958307718184081707634799342947450392366822026927996023042418104098203757"
+    "2219227266923228642156436327451035147979726085529643942392150117611440938669"
+    "0466784994390713517295917723870708175597350953591991062704069513944242350191"
+    "0264010378414683543571867840309127961305451610479545250077833854372087285220"
+    "3493729843320634517545566842437755241128956555526114168144200876893318497258"
+    "6888518716391836369850704355684265854566156954222461125381529601448238937792"
+    "8836990820382655300092922205068094784366267659387097411916887301210428218031"
+    "7131672384342676649821961521548051844770876118902236768622197556932539606035"
+    "163213433"
+)
+TEST_RSA_E = 65537
+TEST_RSA_D = int(
+    "5319386784304036696930623342405211355915044083867565094096309534610504181012"
+    "2551836171191243181510231981552163504016776504653499263776492865910817389787"
+    "5900018686794376977521955589314841085002312434300851248033806561124515651342"
+    "7530688609492797187107605989362201894925193402511179433990262450543217385471"
+    "0992736785089685380816122127562317995525372474287790857501278036935136932991"
+    "4418293257089507064442121706406886723196292876341970462416097801256678658431"
+    "5560265551830688924462793069643295371058317599058094245711713161249855973369"
+    "1433632436408419454809746318041131920076491608728837924614774001723054121358"
+    "77146773"
+)
+
+
+def b64url_encode(raw: bytes) -> str:
+    """Encode bytes as an unpadded base64url segment."""
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def rsa_jwk(kid: str = "test-key") -> dict[str, object]:
+    """Build the public JWK of the test key."""
+    size = (TEST_RSA_N.bit_length() + 7) // 8
+    return {
+        "kty": "RSA",
+        "kid": kid,
+        "n": b64url_encode(TEST_RSA_N.to_bytes(size, "big")),
+        "e": b64url_encode(TEST_RSA_E.to_bytes(3, "big")),
+    }
+
+
+def sign_id_token(claims: Mapping[str, object], kid: str = "test-key") -> str:
+    """Sign claims as an RS256 ID token with the test key."""
+    header = b64url_encode(json.dumps({"alg": "RS256", "typ": "JWT", "kid": kid}).encode())
+    payload = b64url_encode(json.dumps(dict(claims)).encode())
+    signing_input = f"{header}.{payload}".encode()
+    suffix = bytes.fromhex("3031300d060960864801650304020105000420")
+    suffix += hashlib.sha256(signing_input).digest()
+    size = (TEST_RSA_N.bit_length() + 7) // 8
+    encoded = b"\x00\x01" + b"\xff" * (size - len(suffix) - 3) + b"\x00" + suffix
+    signature = pow(int.from_bytes(encoded, "big"), TEST_RSA_D, TEST_RSA_N).to_bytes(size, "big")
+    return f"{header}.{payload}.{b64url_encode(signature)}"
