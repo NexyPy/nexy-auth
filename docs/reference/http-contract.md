@@ -41,7 +41,7 @@ contract, and a change to one is a breaking change.
 | POST | `/change-password` | `{currentPassword, newPassword}` | `{}` | kept | 400 `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`, `MISSING_FIELD`; 401 `INVALID_TOKEN`, `INVALID_EMAIL_OR_PASSWORD` |
 | POST | `/revoke-session` | `{sessionId}` | `{}` | none | 401 `INVALID_TOKEN` |
 | POST | `/sign-in/social` | `{provider}` | `{url}` | PKCE set | 400 `MISSING_FIELD`; 404 `PROVIDER_NOT_FOUND` |
-| GET | `/callback/{provider}` | query `{code, state}` and PKCE cookie | `{user, session}` | set, PKCE cleared | 400 `MISSING_FIELD`, `INVALID_TOKEN`, `TOKEN_EXPIRED`; 403 `EMAIL_NOT_VERIFIED`; 404 `PROVIDER_NOT_FOUND` |
+| GET | `/callback/{provider}` | query `{code, state}` and PKCE cookie | `{user, session}` | set, PKCE cleared | 400 `MISSING_FIELD`, `INVALID_TOKEN`, `TOKEN_EXPIRED`; 403 `EMAIL_NOT_VERIFIED`; 404 `PROVIDER_NOT_FOUND`; 502 `FAILED_TO_GET_USER_INFO` |
 
 `/change-password` needs a session cookie. It keeps the session that asked and revokes
 every other session of the user. `/revoke-session` accepts only an id from
@@ -106,9 +106,10 @@ a browser client uses the cookie, and a body token would defeat `HttpOnly`.
 
 ## What is not covered yet
 
-- The real provider adapters (GitHub, Google, Apple, Microsoft, Discord) behind the
-  `OAuthProvider` interface, and second-factor challenge and passwordless flows. Their
-  interfaces are listed in issues 3 and 4 and will extend this page.
+- The remaining provider adapters (Google, Apple, Microsoft, Discord and generic OpenID
+  Connect issuers) behind the `OAuthProvider` interface. GitHub ships. Second-factor
+  challenge and passwordless flows are also still missing. Their interfaces are listed in
+  issues 3 and 4 and will extend this page.
 - CSRF tokens for clients that cannot send an Origin header.
 - Trusted proxy handling: the adapter sets the client address from the transport, never from a
   forwarded header without a configured proxy.
