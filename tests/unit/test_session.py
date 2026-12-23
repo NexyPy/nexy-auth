@@ -154,3 +154,41 @@ def test_revoke_of_an_unknown_token_changes_nothing() -> None:
     service.revoke("unknown-token")
 
     assert store.sessions == {}
+
+
+def test_list_active_returns_live_sessions_most_recent_first() -> None:
+    service, _, clock = make_service()
+    first = service.start("user-1")
+    clock.advance(timedelta(days=2))
+    second = service.start("user-1")
+    clock.advance(timedelta(days=2))
+    service.authenticate(first.token)
+
+    active = service.list_active("user-1")
+
+    assert [row.id for row in active] == [first.session.id, second.session.id]
+
+
+def test_list_active_drops_an_expired_session() -> None:
+    service, _, clock = make_service()
+    service.start("user-1")
+    clock.advance(LIFETIME + timedelta(seconds=1))
+
+    assert service.list_active("user-1") == []
+
+
+def test_list_active_never_returns_another_user_s_session() -> None:
+    service, _, _ = make_service()
+    service.start("user-1")
+    other = service.start("user-2")
+
+    active = service.list_active("user-1")
+
+    assert [row.user_id for row in active] == ["user-1"]
+    assert other.session.id not in [row.id for row in active]
+
+
+def test_list_active_is_empty_without_sessions() -> None:
+    service, _, _ = make_service()
+
+    assert service.list_active("nobody") == []
