@@ -117,6 +117,16 @@ class EmailPasswordService:
         """Revoke the session that carries the token."""
         self._sessions.revoke(token_value)
 
+    def change_password(self, user_id: str, current_password: str, new_password: str) -> None:
+        """Replace the password after checking the current one."""
+        checked_password(new_password)
+        credential = self._credentials.find_by_user_id(user_id)
+        if credential is None:
+            raise InvalidCredentialsError
+        if not self._hasher.verify(current_password, credential.password_hash):
+            raise InvalidCredentialsError
+        self._credentials.update(replace(credential, password_hash=self._hasher.hash(new_password)))
+
     def _new_user(self, name: str, email: str) -> User:
         now = self._clock.now()
         return User(

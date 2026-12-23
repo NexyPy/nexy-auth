@@ -80,9 +80,12 @@ class SessionService:
         """Create a session for the user and return it with its cookie."""
         now = self._clock.now()
         token = SessionToken.generate()
-        session = self._new_session(user_id, token, now, ip_address, user_agent)
+        session = _build_session(user_id, token, now, self._lifetime, ip_address, user_agent)
         self._store.add(session)
-        return self._issue(session, token.value)
+        return IssuedSession(
+            session=session,
+            cookie=_issue_cookie(self._lifetime, self._secure_cookie, token.value),
+        )
 
     def authenticate(self, token_value: str) -> Session:
         """Return the live session of a token, or refuse it."""
@@ -106,7 +109,10 @@ class SessionService:
         token = SessionToken.generate()
         rotated = replace(session, token_digest=token.digest)
         self._store.update(rotated)
-        return self._issue(rotated, token.value)
+        return IssuedSession(
+            session=rotated,
+            cookie=_issue_cookie(self._lifetime, self._secure_cookie, token.value),
+        )
 
     def revoke(self, token_value: str) -> None:
         """Remove the session of a token, if it exists."""
@@ -125,26 +131,43 @@ class SessionService:
         sessions = [row for row in self._store.find_for_user(user_id) if now < row.expires_at]
         return sorted(sessions, key=lambda row: row.last_used_at, reverse=True)
 
-    def _issue(self, session: Session, token: str) -> IssuedSession:
-        seconds = int(self._lifetime.total_seconds())
-        cookie = SessionCookie(token=token, max_age_seconds=seconds, secure=self._secure_cookie)
-        return IssuedSession(session=session, cookie=cookie)
+    def revoke_by_id(self, user_id: str, session_id: str) -> None:
+        """Remove one session of the user, never another user's."""
+        for row in self._store.find_for_user(user_id):
+            if row.id == session_id:
+                self._store.remove(row.id)
+                return
+        raise InvalidSessionError
 
-    def _new_session(
-        self,
-        user_id: str,
-        token: SessionToken,
-        now: datetime,
-        ip_address: str | None,
-        user_agent: str | None,
-    ) -> Session:
-        return Session(
-            id=uuid4().hex,
-            user_id=user_id,
-            token_digest=token.digest,
-            created_at=now,
-            expires_at=now + self._lifetime,
-            last_used_at=now,
-            ip_address=ip_address,
-            user_agent=user_agent,
-        )
+    def revoke_others(self, user_id: str, keep: str) -> None:
+        """Remove every session of the user except one."""
+        for row in self._store.find_for_user(user_id):
+            if row.id != keep:
+                self._store.remove(row.id)
+
+
+def _build_session(
+    user_id: str,
+    token: SessionToken,
+    now: datetime,
+    lifetime: timedelta,
+    ip_address: str | None,
+    user_agent: str | None,
+) -> Session:
+    """Build one session row; the store keeps only the token digest."""
+    return Session(
+        id=uuid4().hex,
+        user_id=user_id,
+        token_digest=token.digest,
+        created_at=now,
+        expires_at=now + lifetime,
+        last_used_at=now,
+        ip_address=ip_address,
+        user_agent=user_agent,
+    )
+
+
+def _issue_cookie(lifetime: timedelta, secure: bool, token: str) -> SessionCookie:
+    """Build the cookie that carries a fresh session token."""
+    seconds = int(lifetime.total_seconds())
+    return SessionCookie(token=token, max_age_seconds=seconds, secure=secure)

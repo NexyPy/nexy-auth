@@ -38,6 +38,14 @@ contract, and a change to one is a breaking change.
 | GET | `/verify-email?token=` | query token | `{emailVerified: true}` | none | 400 `MISSING_FIELD`, `INVALID_TOKEN`, `TOKEN_EXPIRED` |
 | POST | `/request-password-reset` | `{email}` | `{}` always | none | none, an unknown address is silent |
 | POST | `/reset-password` | `{newPassword, token}` | `{}` | none | 400 `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`, `INVALID_TOKEN`, `TOKEN_EXPIRED` |
+| POST | `/change-password` | `{currentPassword, newPassword}` | `{}` | kept | 400 `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`, `MISSING_FIELD`; 401 `INVALID_TOKEN`, `INVALID_EMAIL_OR_PASSWORD` |
+| POST | `/revoke-session` | `{sessionId}` | `{}` | none | 401 `INVALID_TOKEN` |
+
+`/change-password` needs a session cookie. It keeps the session that asked and revokes
+every other session of the user. `/revoke-session` accepts only an id from
+`/list-sessions` of the same user: another user's id answers `401 INVALID_TOKEN` and removes
+nothing. better-auth revokes by token instead of id; this contract never exposes a token, so the
+id is the handle a client can use.
 
 Every POST can also answer `403` for the origin, `413` for the body size and `400 INVALID_BODY`
 for a malformed body. An unknown route answers `404 NOT_FOUND`.
@@ -87,7 +95,6 @@ a browser client uses the cookie, and a body token would defeat `HttpOnly`.
 
 ## What is not covered yet
 
-- Password change while signed in (`/change-password`) and revoking one session by id.
 - Second-factor challenge, OAuth callbacks and passwordless flows. Their interfaces are listed in
   issues 3 and 4 and will extend this page.
 - CSRF tokens for clients that cannot send an Origin header.

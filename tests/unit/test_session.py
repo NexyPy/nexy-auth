@@ -192,3 +192,42 @@ def test_list_active_is_empty_without_sessions() -> None:
     service, _, _ = make_service()
 
     assert service.list_active("nobody") == []
+
+
+def test_revoke_by_id_removes_one_session_of_the_user() -> None:
+    service, store, _ = make_service()
+    first = service.start("user-1")
+    service.start("user-1")
+
+    service.revoke_by_id("user-1", first.session.id)
+
+    assert first.session.id not in store.sessions
+    assert len(store.sessions) == 1
+
+
+def test_revoke_by_id_refuses_an_unknown_id() -> None:
+    service, _, _ = make_service()
+
+    with pytest.raises(InvalidSessionError):
+        service.revoke_by_id("user-1", "unknown")
+
+
+def test_revoke_by_id_never_removes_another_user_s_session() -> None:
+    service, store, _ = make_service()
+    other = service.start("user-2")
+
+    with pytest.raises(InvalidSessionError):
+        service.revoke_by_id("user-1", other.session.id)
+
+    assert other.session.id in store.sessions
+
+
+def test_revoke_others_keeps_only_the_given_session() -> None:
+    service, store, _ = make_service()
+    kept = service.start("user-1")
+    service.start("user-1")
+    service.start("user-1")
+
+    service.revoke_others("user-1", keep=kept.session.id)
+
+    assert list(store.sessions) == [kept.session.id]

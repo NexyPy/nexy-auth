@@ -23,6 +23,7 @@ from fakes import (
     InMemoryCredentialStore,
     InMemorySessionStore,
     InMemoryUserStore,
+    make_user,
 )
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
@@ -220,3 +221,44 @@ def test_sign_in_rate_limit_is_separate_per_client() -> None:
     signed_in = service.sign_in("ada@example.com", PASSWORD, client_key="10.0.0.2")
 
     assert "HttpOnly" in signed_in.cookie.set_header()
+
+
+def test_change_password_switches_the_working_password() -> None:
+    service, _, _ = make_service()
+    issued = service.sign_up("Ada", "ada@example.com", PASSWORD)
+
+    service.change_password(issued.session.user_id, PASSWORD, "a new correct horse")
+
+    with pytest.raises(InvalidCredentialsError):
+        service.sign_in("ada@example.com", PASSWORD)
+    assert service.sign_in("ada@example.com", "a new correct horse").token
+
+
+def test_change_password_refuses_a_wrong_current_password() -> None:
+    service, _, credentials = make_service()
+    issued = service.sign_up("Ada", "ada@example.com", PASSWORD)
+    before = next(iter(credentials.credentials.values())).password_hash
+
+    with pytest.raises(InvalidCredentialsError):
+        service.change_password(issued.session.user_id, "wrong password", "a new correct horse")
+
+    assert next(iter(credentials.credentials.values())).password_hash == before
+
+
+def test_change_password_refuses_a_weak_new_password() -> None:
+    service, _, credentials = make_service()
+    issued = service.sign_up("Ada", "ada@example.com", PASSWORD)
+    before = next(iter(credentials.credentials.values())).password_hash
+
+    with pytest.raises(WeakPasswordError):
+        service.change_password(issued.session.user_id, PASSWORD, "short")
+
+    assert next(iter(credentials.credentials.values())).password_hash == before
+
+
+def test_change_password_refuses_a_user_without_a_credential() -> None:
+    service, users, _ = make_service()
+    users.add(make_user(NOW, user_id="oauth-user"))
+
+    with pytest.raises(InvalidCredentialsError):
+        service.change_password("oauth-user", PASSWORD, "a new correct horse")
