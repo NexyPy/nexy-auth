@@ -28,6 +28,8 @@ wrong. nexy-auth ships them once, tested, with safe defaults.
 - Client side: the same hooks for React, Vue, Svelte, Solid and Preact islands.
 - Plugins add a provider or a feature without forking the module.
 - Emails go through [nexy-mail](https://github.com/NexyPy/nexy-mail) when it is installed.
+- `SqliteAuthStores(path)` wires the seven store ports to one SQLite file (standard library
+  only). A host with an ORM implements the same `Protocol`s itself.
 
 ## Status
 
