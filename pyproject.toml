@@ -81,3 +81,19 @@ exclude_also = ["if TYPE_CHECKING:"]
 testpaths = ["tests"]
 pythonpath = ["tests"]
 addopts = "--strict-markers --strict-config -ra"
+
+[tool.nexy]
+name = "@nexypy/nexy-auth"
+version = "0.1.0"
+kind = "package"
+
+[tool.nexy.compatibility]
+nexy = ">=2.0.0"
+python = ">=3.12"
+
+[tool.nexy.dependencies]
+python = ["argon2-cffi>=25.1.0", "cryptography>=51.0.1"]
+node = []
+
+[tool.nexy.source]
+package = "nexy-auth"
