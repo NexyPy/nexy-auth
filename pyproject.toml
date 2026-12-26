@@ -29,6 +29,9 @@ Homepage = "https://github.com/NexyPy/nexy-auth"
 Repository = "https://github.com/NexyPy/nexy-auth"
 Issues = "https://github.com/NexyPy/nexy-auth/issues"
 
+[project.optional-dependencies]
+starlette = ["starlette>=0.36.0"]
+
 [dependency-groups]
 dev = [
     "bandit>=1.9.4",
