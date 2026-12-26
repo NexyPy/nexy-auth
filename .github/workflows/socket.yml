@@ -1,0 +1,40 @@
+name: Socket
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+    paths:
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/socket.yml"
+  schedule:
+    - cron: "37 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  firewall:
+    name: Dependency firewall
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.9"
+
+      - name: Install Socket Firewall
+        uses: socketdev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
+        with:
+          mode: firewall
+
+      - name: Install dependencies through the firewall
+        run: sfw uv sync --frozen --group dev
